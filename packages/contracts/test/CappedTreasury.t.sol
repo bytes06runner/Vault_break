@@ -2,7 +2,7 @@
 pragma solidity ^0.8.24;
 
 import {Test} from "forge-std/Test.sol";
-import {CappedTreasury} from "../src/CappedTreasury.sol";
+import {CappedTreasury, LEASE_RECORD} from "../src/CappedTreasury.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 
 /// Mintable token with chosen decimals (USDC has 6).
@@ -26,10 +26,24 @@ contract FeedStub {
 contract ResolverStub {
     string public value;
     bool public broken;
+    bool public malformed;
     function set(string calldata v) external { value = v; }
     function breakIt() external { broken = true; }
+    function corruptReturn() external { malformed = true; }
+    function setText(bytes calldata, string calldata, string calldata v) external { value = v; }
+    function multicall(bytes[] calldata calls) external returns (bytes[] memory out) {
+        out = new bytes[](calls.length);
+        for (uint256 i; i < calls.length; ++i) {
+            (bool ok, bytes memory result) = address(this).delegatecall(calls[i]);
+            require(ok, "write failed");
+            out[i] = result;
+        }
+    }
     function resolve(bytes calldata, bytes calldata) external view returns (bytes memory) {
         require(!broken, "resolver down");
+        if (malformed) {
+            assembly ("memory-safe") { return(0, 32) }
+        }
         return abi.encode(value);
     }
 }
@@ -55,6 +69,8 @@ contract CappedTreasuryTest is Test {
     ResolverStub resolver;
     RouterStub router;
     CappedTreasury t;
+    bytes32 constant CONFIG_HASH = keccak256("treasury config");
+    uint64 constant MAX_AGE = 10 minutes;
 
     function setUp() public {
         vm.warp(1_000_000);
@@ -62,7 +78,6 @@ contract CappedTreasuryTest is Test {
         feed = new FeedStub();
         feed.set(2_000e8, block.timestamp); // $2,000 per ETH
         resolver = new ResolverStub();
-        resolver.set("1000"); // $10.00 limit
         router = new RouterStub(usdc, 2_000e6); // 2,000 USDC per ETH
         address[] memory outs = new address[](1);
         outs[0] = address(usdc);
@@ -70,10 +85,57 @@ contract CappedTreasuryTest is Test {
             CappedTreasury.Init({
                 owner: owner, agent: agent, router: address(router), ethUsd: address(feed), maxPriceAge: 1 hours,
                 capResolver: address(resolver), capName: bytes("treasurer.vaultbreak.eth"), capNode: keccak256("node"),
-                capKey: "vaultbreak.spend-cap-usd-cents", allowedOut: outs, minOutBps: 9_000, window: 1 days
+                capKey: LEASE_RECORD, allowedOut: outs, minOutBps: 9_000, window: 1 days, maxCapAge: MAX_AGE
             })
         );
+        assertEq(t.capCents(), 0);
+        vm.prank(owner);
+        t.bindConfig(CONFIG_HASH);
+        _publish(1000);
         vm.deal(address(t), 1 ether);
+    }
+
+    function _setLease(bytes32 hash, uint64 observedAt, uint64 expiresAt, uint128 cents) internal {
+        resolver.set(vm.toString(abi.encodePacked(hash, observedAt, expiresAt, cents, uint64(42))));
+    }
+
+    function _publish(uint128 cents) internal {
+        _setLease(CONFIG_HASH, uint64(block.timestamp), uint64(block.timestamp) + MAX_AGE, cents);
+    }
+
+    function test_expiryBlocksAtBoundaryAndRenewalPreservesConsumption() public {
+        _swap(0.004 ether);
+        vm.warp(block.timestamp + MAX_AGE);
+        (CappedTreasury.CapStatus status, uint256 cents,,, uint64 sourceBlock) = t.capLease();
+        assertEq(uint256(status), uint256(CappedTreasury.CapStatus.Expired));
+        assertEq(cents, 0);
+        assertEq(sourceBlock, 42);
+        vm.prank(agent);
+        vm.expectRevert(abi.encodeWithSelector(CappedTreasury.CapInactive.selector, CappedTreasury.CapStatus.Expired));
+        t.swapExactETH(1, abi.encodeCall(RouterStub.swap, ()), address(usdc), 1, 1);
+
+        _publish(1000);
+        assertEq(t.remainingCents(), 200);
+        _swap(0.001 ether);
+        assertEq(t.remainingCents(), 0);
+    }
+
+    function test_wrongConfigFutureAndExcessiveDurationGiveZero() public {
+        uint64 nowSec = uint64(block.timestamp);
+        _setLease(keccak256("other config"), nowSec, nowSec + MAX_AGE, 1000);
+        assertEq(t.capCents(), 0);
+        _setLease(CONFIG_HASH, nowSec + 1, nowSec + MAX_AGE, 1000);
+        assertEq(t.capCents(), 0);
+        _setLease(CONFIG_HASH, nowSec, nowSec + MAX_AGE + 1, 1000);
+        assertEq(t.capCents(), 0);
+        _setLease(CONFIG_HASH, nowSec, nowSec, 1000);
+        assertEq(t.capCents(), 0);
+    }
+
+    function test_configCannotBeRebound() public {
+        vm.prank(owner);
+        vm.expectRevert(abi.encodeWithSelector(CappedTreasury.BadParams.selector, "config binding"));
+        t.bindConfig(keccak256("other config"));
     }
 
     function _swap(uint256 ethIn) internal returns (uint256) {
@@ -98,10 +160,10 @@ contract CappedTreasuryTest is Test {
     }
 
     function test_brokenAgentRecordZeroBlocksEverything() public {
-        resolver.set("0");
+        _publish(0);
         vm.prank(agent);
-        vm.expectRevert(abi.encodeWithSelector(CappedTreasury.OverCap.selector, 2, 0));
-        t.swapExactETH(0.00001 ether, abi.encodeCall(RouterStub.swap, ()), address(usdc), 1, 1);
+        vm.expectRevert(abi.encodeWithSelector(CappedTreasury.OverCap.selector, 1, 0));
+        t.swapExactETH(1, abi.encodeCall(RouterStub.swap, ()), address(usdc), 1, 1);
     }
 
     function test_unreadableOrGarbageRecordMeansZero() public {
@@ -113,8 +175,18 @@ contract CappedTreasuryTest is Test {
         assertEq(t.capCents(), 0);
     }
 
+    function test_malformedAbiReturnFailsClosed() public {
+        resolver.corruptReturn();
+        (CappedTreasury.CapStatus status, uint256 cents,,,) = t.capLease();
+        assertEq(uint256(status), uint256(CappedTreasury.CapStatus.Invalid));
+        assertEq(cents, 0);
+        vm.prank(agent);
+        vm.expectRevert(abi.encodeWithSelector(CappedTreasury.CapInactive.selector, CappedTreasury.CapStatus.Invalid));
+        t.swapExactETH(1, abi.encodeCall(RouterStub.swap, ()), address(usdc), 1, 1);
+    }
+
     function test_limitFollowsTheRecordLive() public {
-        resolver.set("100"); // the bounty dropped (e.g. a break elsewhere would set it to 0)
+        _publish(100); // the bounty dropped (e.g. a break elsewhere would set it to 0)
         uint256 oracleOut = (0.004 ether * 2_000e6) / 1 ether;
         vm.prank(agent);
         vm.expectRevert(abi.encodeWithSelector(CappedTreasury.OverCap.selector, 800, 100));
@@ -167,6 +239,7 @@ contract CappedTreasuryTest is Test {
         assertEq(t.remainingCents(), 0);
         vm.warp(block.timestamp + 1 days);
         feed.set(2_000e8, block.timestamp);
+        _publish(1000);
         assertEq(t.remainingCents(), 1000);
         _swap(0.005 ether);
     }

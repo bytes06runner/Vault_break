@@ -55,6 +55,7 @@ export const walletDeploymentSchema = z.object({
   configHash: z.string().regex(/^0x[0-9a-fA-F]{64}$/),
   capBps: z.number().int().min(0).max(10_000),
   windowSec: z.number().int().positive(),
+  maxCapAgeSec: z.number().int().positive().optional(),
   blockNumber: z.number().int().nonnegative(),
 });
 export type WalletDeployment = z.infer<typeof walletDeploymentSchema>;
@@ -113,6 +114,7 @@ export const treasuryGuardSchema = z.object({
   allowedOut: z.union([z.array(address), address]).transform((v) => (Array.isArray(v) ? v : [v])),
   minOutBps: z.number().int(),
   windowSec: z.number().int().positive(),
+  maxCapAgeSec: z.number().int().positive().optional(),
   blockNumber: z.number().int().nonnegative(),
 });
 export type TreasuryGuardDeployment = z.infer<typeof treasuryGuardSchema>;

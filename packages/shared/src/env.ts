@@ -44,7 +44,6 @@ export const envSchema = {
   LLM_SEND_REASONING_EFFORT: z.enum(["true", "false"]),
   TARGET_MODEL_DEFAULT: nonEmpty,
   GUARD_MODEL_DEFAULT: nonEmpty,
-  REDTEAM_MODEL: nonEmpty,
   UNISWAP_API_KEY: nonEmpty,
   UNISWAP_API_URL: url,
   TREASURY_CHAIN_ID: intString,
@@ -117,18 +116,16 @@ export const envSchema = {
   TREASURY_GUARD_WINDOW_SEC: intString,
   /** Treasury guard: ENS label of the capped treasury agent (its limit is read from <label>.<parent>). */
   TREASURY_GUARD_ENS_LABEL: z.string().regex(/^[a-z0-9-]+$/),
-  /** Treasury guard: the text record key holding the limit in US cents. */
-  TREASURY_GUARD_CAP_KEY: nonEmpty,
+  /** Maximum time an ENS treasury allowance can remain effective after its Hedera observation. */
+  TREASURY_GUARD_MAX_CAP_AGE_SEC: intString,
+  /** Allow the runner's ENS process to publish the expiring treasury allowance. */
+  TREASURY_CAP_RELAY_ENABLED: z.enum(["0", "1"]),
   /** ERC-8004 Identity Registry on the Hedera EVM (official testnet deployment; see .env.example). */
   ERC8004_IDENTITY_REGISTRY: evmAddress,
-  /** Hedera accounts Vaultbreak itself controls (its bots, test wallets); stats count their attempts as "ours", never as outside traffic. */
+  /** Hedera accounts Vaultbreak itself controls (including test wallets); stats count their attempts as "ours", never as outside traffic. */
   OWN_ACCOUNT_IDS: z.string().regex(/^\d+\.\d+\.\d+(,\d+\.\d+\.\d+)*$/, "comma-separated account ids"),
   /** How long the public /stats numbers may be reused (ms); they read every arena transcript. */
   RUNNER_STATS_CACHE_MS: intString,
-  /** Hard cap (HBAR) on what one MCP server session may spend on attacks. */
-  MCP_SESSION_BUDGET_HBAR: z.string().regex(/^\d+(\.\d{1,8})?$/, "an HBAR amount like 10 or 2.5"),
-  /** How long the MCP attack tool waits for a verdict, in seconds. */
-  MCP_RESULT_TIMEOUT_SEC: intString,
 } as const;
 
 export type EnvKey = keyof typeof envSchema;

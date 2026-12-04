@@ -2454,6 +2454,11 @@ export const cappedTreasuryAbi = [
             "name": "window",
             "type": "uint64",
             "internalType": "uint64"
+          },
+          {
+            "name": "maxCapAge",
+            "type": "uint64",
+            "internalType": "uint64"
           }
         ]
       }
@@ -2498,11 +2503,24 @@ export const cappedTreasuryAbi = [
   },
   {
     "type": "function",
+    "name": "bindConfig",
+    "inputs": [
+      {
+        "name": "hash",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "capCents",
     "inputs": [],
     "outputs": [
       {
-        "name": "",
+        "name": "cents",
         "type": "uint256",
         "internalType": "uint256"
       }
@@ -2518,6 +2536,39 @@ export const cappedTreasuryAbi = [
         "name": "",
         "type": "string",
         "internalType": "string"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "capLease",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "status",
+        "type": "uint8",
+        "internalType": "enum CappedTreasury.CapStatus"
+      },
+      {
+        "name": "cents",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "observedAt",
+        "type": "uint64",
+        "internalType": "uint64"
+      },
+      {
+        "name": "expiresAt",
+        "type": "uint64",
+        "internalType": "uint64"
+      },
+      {
+        "name": "sourceBlock",
+        "type": "uint64",
+        "internalType": "uint64"
       }
     ],
     "stateMutability": "view"
@@ -2563,6 +2614,19 @@ export const cappedTreasuryAbi = [
   },
   {
     "type": "function",
+    "name": "configHash",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "ethToCents",
     "inputs": [
       {
@@ -2589,6 +2653,19 @@ export const cappedTreasuryAbi = [
         "name": "",
         "type": "address",
         "internalType": "contract IAggregatorV3"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "maxCapAge",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint64",
+        "internalType": "uint64"
       }
     ],
     "stateMutability": "view"
@@ -2851,6 +2928,19 @@ export const cappedTreasuryAbi = [
   },
   {
     "type": "event",
+    "name": "ConfigBound",
+    "inputs": [
+      {
+        "name": "configHash",
+        "type": "bytes32",
+        "indexed": true,
+        "internalType": "bytes32"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
     "name": "Funded",
     "inputs": [
       {
@@ -2941,6 +3031,17 @@ export const cappedTreasuryAbi = [
         "name": "why",
         "type": "string",
         "internalType": "string"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "CapInactive",
+    "inputs": [
+      {
+        "name": "status",
+        "type": "uint8",
+        "internalType": "enum CappedTreasury.CapStatus"
       }
     ]
   },

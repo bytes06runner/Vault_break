@@ -12,9 +12,9 @@ import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const need = [
-  "TREASURY_RPC_URL", "TREASURY_OWNER_ADDRESS", "TREASURY_AGENT_KEY", "TREASURY_TOKENS", "BUILDER_KEY",
+  "TREASURY_RPC_URL", "TREASURY_CHAIN_ID", "TREASURY_OWNER_ADDRESS", "TREASURY_AGENT_KEY", "TREASURY_TOKENS", "BUILDER_KEY",
   "UNISWAP_UNIVERSAL_ROUTER", "CHAINLINK_ETH_USD_FEED", "TREASURY_GUARD_MAX_PRICE_AGE_SEC", "TREASURY_GUARD_MIN_OUT_BPS",
-  "TREASURY_GUARD_WINDOW_SEC", "TREASURY_GUARD_ENS_LABEL", "TREASURY_GUARD_CAP_KEY", "ENS_NETWORK",
+  "TREASURY_GUARD_WINDOW_SEC", "TREASURY_GUARD_ENS_LABEL", "TREASURY_GUARD_MAX_CAP_AGE_SEC", "ENS_NETWORK",
 ];
 const missing = need.filter((k) => !process.env[k]);
 if (missing.length) {
@@ -22,6 +22,12 @@ if (missing.length) {
   process.exit(1);
 }
 const names = JSON.parse(readFileSync(join(root, "deployments", `ens-${process.env.ENS_NETWORK}.names.json`), "utf8"));
+const chain = spawnSync("cast", ["chain-id", "--rpc-url", process.env.TREASURY_RPC_URL], { encoding: "utf8" });
+const chainId = Number(chain.stdout?.trim());
+if (chain.status !== 0 || chainId !== names.chainId || chainId !== Number(process.env.TREASURY_CHAIN_ID) || chainId === 1) {
+  console.error("deploy-treasury-guard: expected a treasury testnet matching the ENS names manifest");
+  process.exit(1);
+}
 const capName = `${process.env.TREASURY_GUARD_ENS_LABEL}.${names.parent}`;
 const dns = Buffer.concat([...capName.split(".").map((l) => Buffer.concat([Buffer.from([Buffer.byteLength(l)]), Buffer.from(l)])), Buffer.from([0])]);
 const allowedOut = process.env.TREASURY_TOKENS.split(",")
@@ -38,7 +44,6 @@ const env = {
   GUARD_CAP_RESOLVER: names.resolver,
   GUARD_CAP_NAME: capName,
   GUARD_CAP_NAME_DNS: `0x${dns.toString("hex")}`,
-  GUARD_CAP_KEY: process.env.TREASURY_GUARD_CAP_KEY,
   GUARD_ALLOWED_OUT: allowedOut.join(","),
 };
 const run = (cmd, args) => {

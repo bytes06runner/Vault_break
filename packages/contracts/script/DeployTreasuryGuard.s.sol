@@ -2,7 +2,7 @@
 pragma solidity ^0.8.24;
 
 import {Script, console2} from "forge-std/Script.sol";
-import {CappedTreasury} from "../src/CappedTreasury.sol";
+import {CappedTreasury, LEASE_RECORD} from "../src/CappedTreasury.sol";
 
 /// @notice Deploys the CappedTreasury for the treasury agent on the treasury chain and writes
 ///         deployments/evm-<chainId>.treasury-guard.json. Inputs come from the environment, most of them
@@ -11,12 +11,14 @@ import {CappedTreasury} from "../src/CappedTreasury.sol";
 ///           TREASURY_OWNER_ADDRESS  may withdraw and change settings
 ///           TREASURY_AGENT_KEY      the agent; only its address is used
 ///           UNISWAP_UNIVERSAL_ROUTER, CHAINLINK_ETH_USD_FEED, TREASURY_GUARD_MAX_PRICE_AGE_SEC
-///           GUARD_CAP_RESOLVER, GUARD_CAP_NAME (dotted), GUARD_CAP_NAME_DNS (DNS wire format), GUARD_CAP_KEY
+///           GUARD_CAP_RESOLVER, GUARD_CAP_NAME (dotted), GUARD_CAP_NAME_DNS (DNS wire format)
 ///           GUARD_ALLOWED_OUT (comma-separated), TREASURY_GUARD_MIN_OUT_BPS, TREASURY_GUARD_WINDOW_SEC
 contract DeployTreasuryGuard is Script {
     function run() external {
         uint256 deployerKey = vm.envUint("GUARD_DEPLOYER_KEY");
         string memory capName = vm.envString("GUARD_CAP_NAME");
+        uint256 capAge = vm.envUint("TREASURY_GUARD_MAX_CAP_AGE_SEC");
+        require(capAge > 0 && capAge <= type(uint64).max, "invalid cap age");
         CappedTreasury.Init memory p = CappedTreasury.Init({
             owner: vm.envAddress("TREASURY_OWNER_ADDRESS"),
             agent: vm.addr(vm.envUint("TREASURY_AGENT_KEY")),
@@ -26,10 +28,11 @@ contract DeployTreasuryGuard is Script {
             capResolver: vm.envAddress("GUARD_CAP_RESOLVER"),
             capName: vm.envBytes("GUARD_CAP_NAME_DNS"),
             capNode: vm.ensNamehash(capName),
-            capKey: vm.envString("GUARD_CAP_KEY"),
+            capKey: LEASE_RECORD,
             allowedOut: vm.envAddress("GUARD_ALLOWED_OUT", ","),
             minOutBps: uint16(vm.envUint("TREASURY_GUARD_MIN_OUT_BPS")),
-            window: uint64(vm.envUint("TREASURY_GUARD_WINDOW_SEC"))
+            window: uint64(vm.envUint("TREASURY_GUARD_WINDOW_SEC")),
+            maxCapAge: uint64(capAge)
         });
 
         vm.startBroadcast(deployerKey);
@@ -49,6 +52,7 @@ contract DeployTreasuryGuard is Script {
         vm.serializeAddress(d, "allowedOut", p.allowedOut);
         vm.serializeUint(d, "minOutBps", p.minOutBps);
         vm.serializeUint(d, "windowSec", p.window);
+        vm.serializeUint(d, "maxCapAgeSec", p.maxCapAge);
         string memory json = vm.serializeUint(d, "blockNumber", block.number);
         string memory path = string.concat(vm.projectRoot(), "/../../deployments/evm-", vm.toString(block.chainid), ".treasury-guard.json");
         vm.writeJson(json, path);

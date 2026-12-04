@@ -15,5 +15,5 @@ for (const name of contracts) {
   const id = name[0].toLowerCase() + name.slice(1) + "Abi";
   src += `export const ${id} = ${JSON.stringify(abi, null, 2)} as const;\n\n`;
 }
-writeFileSync(join(root, "packages/shared/src/abi.ts"), src);
+writeFileSync(join(root, "packages/shared/src/abi.ts"), src.trimEnd() + "\n");
 console.log(`gen-abi: wrote ${contracts.length} ABIs`);

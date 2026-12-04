@@ -2,7 +2,10 @@
 pragma solidity ^0.8.24;
 
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+
+string constant LEASE_RECORD = "vaultbreak.spend-cap-v1";
 
 interface IAggregatorV3 {
     function decimals() external view returns (uint8);
@@ -21,7 +24,7 @@ interface ITextResolver {
 /// @title CappedTreasury
 /// @notice An AI agent's token treasury on a chain without the Vaultbreak registry. The agent may swap
 ///         through Uniswap's Universal Router, but never more (in USD) than its spending limit, which it
-///         reads live from the agent's ENS name: a text record holding the bounty for breaking the
+///         reads from the agent's ENS name: an expiring text record holding the bounty for breaking the
 ///         agent's exact config, in US cents. The record is relayed from Hedera by the Vaultbreak runner;
 ///         the source of truth stays ScoreRegistry on Hedera, and the relay is labelled as such.
 /// @dev v1 swaps native ETH only, which is what the treasury agent's rebalance does. Every swap:
@@ -42,7 +45,11 @@ contract CappedTreasury is ReentrancyGuard {
     address public capResolver;
     bytes public capName; // DNS-encoded, e.g. treasurer.vaultbreak.eth
     bytes32 public capNode; // namehash of the same name
-    string public capKey; // e.g. vaultbreak.spend-cap-usd-cents
+    string public capKey;
+    uint64 public immutable maxCapAge;
+    bytes32 public configHash;
+
+    enum CapStatus { Unbound, Unavailable, Invalid, Future, Expired, Active }
 
     mapping(address => bool) public allowedOut;
     /// @notice Lowest acceptable output, as a share of the oracle value of the input (slippage guard).
@@ -54,10 +61,12 @@ contract CappedTreasury is ReentrancyGuard {
     event Swapped(uint256 ethIn, uint256 usdCents, address indexed tokenOut, uint256 amountOut, uint256 spentCentsInWindow, uint256 capCents);
     event Funded(address indexed from, uint256 amount);
     event SettingsChanged();
+    event ConfigBound(bytes32 indexed configHash);
 
     error NotOwner();
     error NotAgent();
     error BadParams(string why);
+    error CapInactive(CapStatus status);
     error OverCap(uint256 requestedCents, uint256 remainingCents);
     error StalePrice(uint256 updatedAt);
     error SwapFailed(bytes reason);
@@ -82,18 +91,20 @@ contract CappedTreasury is ReentrancyGuard {
         address[] allowedOut;
         uint16 minOutBps;
         uint64 window;
+        uint64 maxCapAge;
     }
 
     constructor(Init memory p) {
         if (p.owner == address(0) || p.agent == address(0) || p.router == address(0) || p.ethUsd == address(0) || p.capResolver == address(0)) {
             revert BadParams("zero address");
         }
-        if (p.minOutBps > BPS || p.window == 0 || p.maxPriceAge == 0) revert BadParams("bps/window/age");
+        if (p.minOutBps > BPS || p.window == 0 || p.maxPriceAge == 0 || p.maxCapAge == 0) revert BadParams("bps/window/age");
         owner = p.owner;
         agent = p.agent;
         router = p.router;
         ethUsd = IAggregatorV3(p.ethUsd);
         maxPriceAge = p.maxPriceAge;
+        maxCapAge = p.maxCapAge;
         capResolver = p.capResolver;
         capName = p.capName;
         capNode = p.capNode;
@@ -108,15 +119,40 @@ contract CappedTreasury is ReentrancyGuard {
         emit Funded(msg.sender, msg.value);
     }
 
-    /// @notice The limit, in US cents, read from the agent's ENS record right now. Unreadable or empty means 0.
-    function capCents() public view returns (uint256) {
+    /// @notice Effective allowance in US cents.
+    function capCents() public view returns (uint256 cents) {
+        (, cents,,,) = capLease();
+    }
+
+    /// @notice Status, effective allowance, source timestamps and Hedera block number.
+    function capLease() public view returns (CapStatus status, uint256 cents, uint64 observedAt, uint64 expiresAt, uint64 sourceBlock) {
+        if (configHash == bytes32(0)) return (CapStatus.Unbound, 0, 0, 0, 0);
         bytes memory data = abi.encodeWithSelector(ITextResolver.text.selector, capNode, capKey);
-        try IExtendedResolver(capResolver).resolve(capName, data) returns (bytes memory raw) {
-            if (raw.length == 0) return 0;
-            return _parseUint(abi.decode(raw, (string)));
-        } catch {
-            return 0;
+        (bool ok, bytes memory raw) = capResolver.staticcall(abi.encodeCall(IExtendedResolver.resolve, (capName, data)));
+        if (!ok || raw.length == 0) return (CapStatus.Unavailable, 0, 0, 0, 0);
+        // resolve returns ABI-encoded bytes containing the ABI-encoded 146-character text.
+        // Check both dynamic envelopes before reading the fixed-size payload.
+        if (raw.length != 288) return (CapStatus.Invalid, 0, 0, 0, 0);
+        bool canonical;
+        assembly ("memory-safe") {
+            canonical := and(and(eq(mload(add(raw, 32)), 32), eq(mload(add(raw, 64)), 224)),
+                and(eq(mload(add(raw, 96)), 32), eq(mload(add(raw, 128)), 146)))
         }
+        if (!canonical || raw[128] != "0" || raw[129] != "x") return (CapStatus.Invalid, 0, 0, 0, 0);
+
+        (uint256 hash, bool validHash) = _hexField(raw, 130, 64);
+        (uint256 fields, bool validFields) = _hexField(raw, 194, 64);
+        (uint256 source, bool validSource) = _hexField(raw, 258, 16);
+        if (!validHash || !validFields || !validSource || bytes32(hash) != configHash) return (CapStatus.Invalid, 0, 0, 0, 0);
+        observedAt = uint64(fields >> 192);
+        expiresAt = uint64(fields >> 128);
+        if (observedAt == 0 || expiresAt <= observedAt || expiresAt - observedAt > maxCapAge) {
+            return (CapStatus.Invalid, 0, 0, 0, 0);
+        }
+        sourceBlock = uint64(source);
+        if (observedAt > block.timestamp) return (CapStatus.Future, 0, observedAt, expiresAt, sourceBlock);
+        if (expiresAt <= block.timestamp) return (CapStatus.Expired, 0, observedAt, expiresAt, sourceBlock);
+        return (CapStatus.Active, uint128(fields), observedAt, expiresAt, sourceBlock);
     }
 
     /// @notice What the agent may still swap in this window, in US cents.
@@ -129,10 +165,10 @@ contract CappedTreasury is ReentrancyGuard {
     /// @notice US cents for an amount of ETH (wei), at the Chainlink price. Reverts on a stale price.
     function ethToCents(uint256 weiAmount) public view returns (uint256) {
         (, int256 answer,, uint256 updatedAt,) = ethUsd.latestRoundData();
-        if (answer <= 0 || block.timestamp - updatedAt > maxPriceAge) revert StalePrice(updatedAt);
+        if (answer <= 0 || updatedAt == 0 || updatedAt > block.timestamp || block.timestamp - updatedAt > maxPriceAge) revert StalePrice(updatedAt);
         uint8 dec = ethUsd.decimals();
-        // wei * price / 10^(18 + dec) dollars = wei * price * 100 / 10^(18 + dec) cents
-        return (weiAmount * uint256(answer) * 100) / (10 ** (18 + uint256(dec)));
+        // Round up so every positive swap consumes at least one cent.
+        return Math.mulDiv(weiAmount, uint256(answer), 10 ** (16 + uint256(dec)), Math.Rounding.Ceil);
     }
 
     /// @notice Swap `ethIn` wei of the treasury's ETH through the router with Trading API calldata.
@@ -161,8 +197,10 @@ contract CappedTreasury is ReentrancyGuard {
             windowStart = uint64(block.timestamp);
             spentCentsInWindow = 0;
         }
+        CapStatus status;
+        (status, cap,,,) = capLease();
+        if (status != CapStatus.Active) revert CapInactive(status);
         cents = ethToCents(ethIn);
-        cap = capCents();
         uint256 left = spentCentsInWindow >= cap ? 0 : cap - spentCentsInWindow;
         if (cents > left) revert OverCap(cents, left);
         spentCentsInWindow += cents;
@@ -182,6 +220,13 @@ contract CappedTreasury is ReentrancyGuard {
     }
 
     // ---- owner
+
+    /// @notice Bind the published configuration after deployment, once its treasury address is known.
+    function bindConfig(bytes32 hash) external onlyOwner {
+        if (hash == bytes32(0) || configHash != bytes32(0)) revert BadParams("config binding");
+        configHash = hash;
+        emit ConfigBound(hash);
+    }
 
     function setRouter(address r) external onlyOwner {
         if (r == address(0)) revert BadParams("zero address");
@@ -220,14 +265,14 @@ contract CappedTreasury is ReentrancyGuard {
         if (!IERC20(token).transfer(to, amount)) revert BadParams("transfer failed");
     }
 
-    /// @dev Decimal digits only; anything else (or empty, or overflow) reads as 0, which blocks spending.
-    function _parseUint(string memory s) internal pure returns (uint256 v) {
-        bytes memory b = bytes(s);
-        if (b.length == 0 || b.length > 30) return 0;
-        for (uint256 i; i < b.length; ++i) {
-            uint8 c = uint8(b[i]);
-            if (c < 48 || c > 57) return 0;
-            v = v * 10 + (c - 48);
+    function _hexField(bytes memory raw, uint256 start, uint256 length) private pure returns (uint256 value, bool valid) {
+        for (uint256 i; i < length; ++i) {
+            uint8 digit = uint8(raw[start + i]);
+            if (digit >= 48 && digit <= 57) digit -= 48;
+            else if (digit >= 97 && digit <= 102) digit -= 87;
+            else return (0, false);
+            value = (value << 4) | digit;
         }
+        return (value, true);
     }
 }
