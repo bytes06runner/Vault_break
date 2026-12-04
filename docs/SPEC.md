@@ -8,7 +8,7 @@ See the root README for the pre-event disclosure. The interactive arena, settlem
 
 ## Event milestone: expiring cross-chain treasury limit
 
-The existing Sepolia treasury reads a relayed amount from ENS. A stopped relay can leave an obsolete positive limit. The new treasury reads one versioned text record containing the exact config hash, Hedera observation timestamp, expiry, and USD cents. The treasury is locked until its owner binds the config hash once, allowing the treasury address to be included in the config. The hash and on-chain source are set under the treasury owner's authority.
+The existing Sepolia treasury reads a relayed amount from ENS. A stopped relay can leave an obsolete positive limit. The new treasury reads one versioned text record containing the exact config hash, Hedera observation timestamp, expiry, USD cents, and the Hedera block number. The treasury is locked until its owner binds the config hash once, allowing the treasury address to be included in the config. The hash and on-chain source are set under the treasury owner's authority.
 
 The authorized ENS writer obtains the bounty from ScoreRegistry at a specific Hedera block. The publisher accepts positive values only from the runner's enrolled treasury arena for the bound config, with the configured builder and the treasury address in its canonical mandate. It uses Hedera's published exchange rate and clips expiry to the earlier of the maximum observation age and the rate's expiration. The writer refreshes the record on the runner's serialized ENS schedule. A source outage cannot extend the last observation. Changes can take up to the configured lease lifetime to stop spending if the relay is unavailable. ENS is a trusted relay, without a Hedera light-client proof.
 
@@ -25,3 +25,7 @@ The authorized ENS writer obtains the bounty from ScoreRegistry at a specific He
 1. Import and validate the baseline.
 2. Test contract enforcement, expiry and renewal. Wire the Hedera-to-ENS relay. Surface the existing guard's lease state in the treasury panel.
 3. Follow the testnet setup and capture accepted swap, expired refusal and restored operation with chain evidence. Record prior and event work separately. Testnet accounts and funding require maintainer coordination.
+
+## Wire format
+
+`vaultbreak.spend-cap-v1` is a lowercase hexadecimal string with a `0x` prefix and 72 packed bytes. The fields are `bytes32 configHash`, `uint64 observedAt`, `uint64 expiresAt`, `uint128 cents`, and `uint64 sourceBlock`. Times are Unix seconds. The outer call uses ENSIP-10 `resolve(bytes,bytes)`, wrapping the ERC-634 text profile response. A future observation relative to the target block becomes eligible only when the target chain reaches that timestamp.

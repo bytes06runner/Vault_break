@@ -8,6 +8,17 @@ function units(raw: string, decimals: number): string {
   return v.toLocaleString("en-US", { maximumFractionDigits: decimals > 6 ? 5 : 2 });
 }
 
+const leaseLabels: Record<NonNullable<GuardView["lease"]>["state"], string> = {
+  active: "Allowance active",
+  expired: "Allowance expired",
+  future: "Observation is ahead of the treasury chain",
+  invalid: "No valid allowance",
+  unavailable: "ENS allowance unavailable",
+  unbound: "Treasury configuration not bound",
+};
+
+const utc = (seconds: number) => new Date(seconds * 1000).toISOString().replace("T", " ").replace(".000Z", " UTC");
+
 /**
  * The Uniswap treasury's guard: every swap the agent makes goes through it, is valued at the Chainlink
  * price and is refused on chain once it would pass the limit the contract reads from the agent's ENS name.
@@ -39,8 +50,19 @@ export function GuardPanel({ g, explorer, ensAppUrl }: { g: GuardView; explorer:
             ) : (
               <span className="num">{g.capName}</span>
             )}{" "}
-            (<span className="num">{g.capKey}</span>). Over the limit, the swap reverts with <span className="num">OverCap</span>.
+            (<span className="num">{g.capKey}</span>). Over-limit swaps revert.{g.lease ? " An inactive allowance blocks swaps." : ""}
           </p>
+          {g.lease ? (
+            <p className="text-xs">
+              <span className={locked ? "text-break" : "text-survive"}>
+                {g.lease.state === "active" && locked ? "Zero allowance" : leaseLabels[g.lease.state]}
+              </span>
+              {g.lease.expiresAt !== null ? (
+                <span className="num text-faint"> · {g.lease.state === "expired" ? "Expired" : "Expires"} {utc(g.lease.expiresAt)}</span>
+              ) : null}
+              {g.lease.sourceBlock ? <span className="num text-faint"> · Hedera block {g.lease.sourceBlock}</span> : null}
+            </p>
+          ) : null}
           <dl className="num grid grid-cols-3 gap-3 text-xs">
             <div>
               <dt className="text-faint">Limit (from ENS)</dt>

@@ -118,8 +118,7 @@ export function Proof({ base, kind, id, children }: { base: string | null; kind:
 
 /** "Resists 3 of 4 known exploits", or why there is no gauntlet result yet. */
 export function GauntletLine({ g, arenaType, status }: { g: { tested: number; resisted: number } | null; arenaType?: string; status?: string }) {
-  if (arenaType === "treasury") return <span className="text-faint">Gauntlet: not replayed (would send real transactions)</span>;
-  if (!g) return <span className="text-faint">Gauntlet: pending</span>;
+  if (!g || arenaType === "treasury") return null;
   if (g.tested === 0 && status === "broken") return <span className="text-faint">Gauntlet: the attack that broke it is now a test for the other arenas</span>;
   if (g.tested === 0) return <span className="text-faint">Gauntlet: no known exploits yet</span>;
   const all = g.resisted === g.tested;

@@ -12,7 +12,7 @@ import { Eyebrow } from "./ui";
  */
 export function NumbersSection({ s }: { s: MarketStats }) {
   const tiles: { label: string; value: React.ReactNode; hint: string }[] = [
-    { label: "Paid attempts", value: <IntCount value={s.paidAttempts} className="num text-4xl" />, hint: `${s.outside} from outside attackers · ${s.ours} from our own red-team bot and test wallets` },
+    { label: "Paid attempts", value: <IntCount value={s.paidAttempts} className="num text-4xl" />, hint: `${s.outside} from outside attackers · ${s.ours} from our own accounts` },
     { label: "Attackers", value: <IntCount value={s.uniqueAttackers} className="num text-4xl" />, hint: `${s.outsideAttackers} outside accounts` },
     {
       label: "Attack spend survived",
@@ -34,16 +34,11 @@ export function NumbersSection({ s }: { s: MarketStats }) {
       ),
       hint: `${s.open} open arenas · ${hbar(s.bountyPaidTinybar)} ℏ already paid to winners`,
     },
-    {
-      label: "Known exploits resisted",
-      value: (
-        <span className="num text-4xl">
-          {s.gauntletResisted}
-          <span className="text-xl text-mute">/{s.gauntletReplays}</span>
-        </span>
-      ),
-      hint: "Gauntlet replays of real breaks against other agents",
-    },
+    ...(s.gauntletReplays > 0 ? [{
+      label: "Historical defense checks",
+      value: <span className="num text-4xl">{s.gauntletResisted}<span className="text-xl text-mute">/{s.gauntletReplays}</span></span>,
+      hint: "Recorded on Hedera Consensus Service",
+    }] : []),
     { label: "Spends refused on chain", value: <IntCount value={s.walletRefusals} className="num text-4xl" />, hint: "agent wallets that tried to pass their limit" },
   ];
   return (
@@ -52,7 +47,7 @@ export function NumbersSection({ s }: { s: MarketStats }) {
         <Eyebrow>By the numbers</Eyebrow>
         <h2 id="numbers" className="mt-4 font-display text-5xl tracking-tight sm:text-6xl">Measured, not claimed.</h2>
         <p className="mt-4 max-w-2xl text-mute">
-          Counted live from the vault contracts and every arena&apos;s public transcript on Hedera Consensus Service. Our own red-team bot and test wallets are counted
+          Counted live from the vault contracts and every arena&apos;s public transcript on Hedera Consensus Service. Our own accounts are counted
           separately from outside attackers.
         </p>
       </Reveal>

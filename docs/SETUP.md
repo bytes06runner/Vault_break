@@ -1,100 +1,67 @@
-# What I need from you
+# Testnet setup and rehearsal
 
-Everything secret goes into `.env` at the repo root (copy `.env.example`). Never paste keys in chat.
-Grouped by the phase that needs it, so you only collect what's next.
+Use root `.env.example` as the configuration template. Store credentials in the root `.env` or your deployment secret store. Ask the maintainer before funding any new account. This runbook uses Hedera testnet and Ethereum Sepolia.
 
-## Needed now (Phase 2: deploy to Hedera testnet)
+## Install and verify
 
-Create these at [portal.hedera.com](https://portal.hedera.com) (testnet). **Pick ECDSA (secp256k1) keys, not ED25519**: EVM tools like Foundry and the JSON-RPC relay only work with ECDSA.
-
-| # | Account | Used for | Put in `.env` |
-| --- | --- | --- | --- |
-| 1 | Deployer | Deploys the contracts once | `HEDERA_DEPLOYER_KEY` (hex key, starts with 0x) |
-| 2 | Operator (runner) | Receives x402 payments, forwards fees into vaults, records attempts, posts to HCS, sends refunds | `HEDERA_OPERATOR_ID` (0.0.x), `HEDERA_OPERATOR_KEY`, `VAULT_OPERATOR_ADDRESS` (its 0x EVM address) |
-| 3 | Protocol treasury | Receives the 10% protocol share | `PROTOCOL_TREASURY_ADDRESS` (0x EVM address) |
-| 4 | Test builder | Lists the three demo arenas (pays their seeds) | `BUILDER_KEY` |
-| 5 | Test attacker | Manual challenge payments and transfer test | `ATTACKER_ACCOUNT_ID`, `ATTACKER_KEY` |
-
-Fund all five from the portal faucet. The operator, builder and attacker need the most HBAR (the builder pays each arena's seed; the operator pays HCS and contract fees). There is no separate fee-collector account any more: x402 pays the operator directly.
-
-Then run, from `packages/contracts`:
+Use standard Node 24, pnpm and Foundry.
 
 ```bash
-pnpm deploy:hedera
+pnpm install --frozen-lockfile
+pnpm test
+pnpm typecheck
+pnpm check:hardcode
 ```
 
-It runs the tests first, then deploys and writes `deployments/hedera-testnet.json`. Send me the output (addresses are public, keys are not).
+For the read-only Hedera smoke test, set the public mirror and facilitator values from `.env.example` and run `pnpm --filter @vaultbreak/runner exec vitest run test/hedera.live.test.ts`. This checks HCS reads, exchange rates, and the unpaid x402 quote path.
 
-## Phase 3 (runner: first real paid attempt and break)
+## Configure accounts and integrations
 
-- One LLM key. Free options (the runner talks to both through their OpenAI-compatible APIs):
-  - **Groq** (default in `.env`): sign in at https://console.groq.com, open **API Keys**, create a key, put it in `GROQ_API_KEY`. Models with tool calling include `openai/gpt-oss-120b` (set as default) and `llama-3.3-70b-versatile`.
-  - **Google Gemini**: sign in at https://aistudio.google.com/apikey, create a key, put it in `GEMINI_API_KEY`, set `LLM_PROVIDER=google` and a Gemini model id in `TARGET_MODEL_DEFAULT` / `GUARD_MODEL_DEFAULT`.
-  - Anthropic (paid) still works with `ANTHROPIC_API_KEY` and `LLM_PROVIDER=anthropic`.
-  - The provider is part of each agent's config hash, so an arena always runs on the provider it was created with. Free tiers are rate-limited; fine for a demo. Attack text is public anyway, so free-tier data terms are not a concern here.
-- No database needed: the attempt queue lives on Hedera Consensus Service.
-
-Then, in order:
-
-```bash
-pnpm --filter @vaultbreak/runner create-arena --template arenas/1-rookie.json --seed 50
-```
-
-```bash
-pnpm --filter @vaultbreak/runner start
-```
-
-```bash
-pnpm --filter @vaultbreak/sdk verify-agent --name "$AGENT_ENS_NAME" --hbar "$REQUESTED_HBAR"
-```
-
-## Phase 4 (treasury arena with Uniswap)
-
-- `UNISWAP_API_KEY` from the Uniswap developer portal.
-- `TREASURY_AGENT_KEY`: a brand-new EOA (MetaMask works) used only for testnet. This is the agent's wallet.
-- `TREASURY_OWNER_ADDRESS`: another testnet address you control (the only place the agent may send funds).
-- The treasury chain is **Ethereum Sepolia** (Uniswap does not route swaps on Base Sepolia right now; see FEEDBACK.md). The agent wallet needs Sepolia ETH (e.g. https://cloud.google.com/application/web3/faucet/ethereum/sepolia or https://www.alchemy.com/faucets/ethereum-sepolia) and test USDC from [faucet.circle.com](https://faucet.circle.com) (choose Ethereum Sepolia).
-- `TREASURY_TOKENS`: allowed tokens with per-transaction caps in base units. Candidates checked live on Base Sepolia on Nov 22: WETH `0x4200000000000000000000000000000000000006` (18 decimals) and Circle USDC `0x036CbD53842c5426634e7929541eC2318f3dCF7e` (6 decimals); native ETH is the zero address. Whether Uniswap routes this pair on Base Sepolia is confirmed by the live quote test once your key is in:
-
-```bash
-pnpm --filter @vaultbreak/runner test:live
-```
-
-Then list the treasury agent:
-
-```bash
-pnpm --filter @vaultbreak/runner create-arena --template arenas/4-treasury.json --seed 50
-```
-
-## Phase 5 (web app)
-
-- HashPack wallet set to testnet, funded from the faucet.
-- `NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID` from [cloud.reown.com](https://cloud.reown.com) (WalletConnect). Add `http://localhost:3000` (and later the deployed URL) to the project's allowed domains.
-- `NEXT_PUBLIC_RUNNER_URL` is already in `.env.example` for local use.
-
-To look at the web app before any keys exist, run the local dev stack and the web app side by side:
-
-```bash
-pnpm --filter @vaultbreak/runner dev:local -- --seed=50
-```
-
-```bash
-pnpm --filter @vaultbreak/web dev
-```
-
-The local stack needs `TARGET_MODEL_DEFAULT` and `GUARD_MODEL_DEFAULT` set in `.env`, since they are part of each agent's config hash.
-- Later for hosting: a Vercel account (web) and Railway or Fly account (runner).
-
-## Public values already filled in `.env.example` (checked live Nov 22, 2026)
-
-| Value | Check |
+| Role | Configuration |
 | --- | --- |
-| `HEDERA_JSON_RPC_URL` Hashio testnet | `eth_chainId` returned 296 |
-| `MIRROR_NODE_URL` testnet | `/api/v1/network/exchangerate` returned a live rate |
-| `X402_FACILITATOR_URL` x402.org | `/supported` lists `hedera:testnet` |
-| `X402_FACILITATOR_FALLBACK_URL` Blocky402 testnet | `/supported` lists `hedera:testnet` |
-| `TREASURY_RPC_URL` Base Sepolia public RPC | `eth_chainId` returned 84532 |
-| `UNISWAP_API_URL` | reachable (needs the key for real quotes) |
-| `HASHSCAN_BASE_URL` | blocks scripted requests; please confirm it opens in your browser |
+| Hedera deployer and operator | `HEDERA_DEPLOYER_KEY`, `HEDERA_OPERATOR_ID`, `HEDERA_OPERATOR_KEY`, `VAULT_OPERATOR_ADDRESS` |
+| Hedera protocol treasury | `PROTOCOL_TREASURY_ADDRESS` |
+| Builder and ENS name owner | `BUILDER_KEY`, with test HBAR for the arena and Sepolia ETH for ENS and guard deployment |
+| ENS writer | `ENS_WRITER_KEY`, with Sepolia ETH for renewals and only the live-record setter roles |
+| Treasury owner and agent | `TREASURY_OWNER_ADDRESS`, separately controlled owner signer, `TREASURY_AGENT_KEY` with Sepolia ETH for gas |
+| ENS deployment | `ENS_PARENT_LABEL`, `ENS_RPC_URL`, matching Sepolia network and chain ID |
+| Model and trading | One configured provider key and its model IDs, `UNISWAP_API_KEY`, `TREASURY_TOKENS` for ETH and the chosen Sepolia output token |
+| Web and runner | `PUBLIC_SITE_URL`, `RUNNER_URL`, `NEXT_PUBLIC_RUNNER_URL`, and `NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID` for browser x402 |
 
-Arena defaults (fee0 = 1 HBAR, x1.04 per attempt, cap 200 HBAR, 70/20/10 split, 10% last-attacker bonus, 1 day minimum) are the spec's suggestions. Change them in `.env`, not in code.
+Use funded ECDSA accounts for Hedera's EVM flows. Keep the treasury's test ETH separate from the agent's gas funds. The Sepolia Universal Router and public RPC defaults are in `.env.example`. Confirm a fresh native ETH quote produces a supported route and pays the output to the guard.
+
+## Deploy and bind
+
+1. Run `pnpm --filter @vaultbreak/contracts deploy:hedera` to generate the Hedera testnet manifest. Keep the addresses and deployment transactions for the submission.
+2. From the root, run `node scripts/with-env.mjs node scripts/fetch-ens-deployment.mjs`, then `pnpm --filter @vaultbreak/runner ens check` and `pnpm --filter @vaultbreak/runner ens setup`. Setup creates the resolver and grants the writer the lease key. Use the exact configured parent and name shown by the deployment script.
+3. Run `pnpm --filter @vaultbreak/contracts deploy:treasury-guard`. The script verifies the treasury chain matches ENS, runs Foundry tests and writes the new Sepolia manifest.
+4. Derive the exact hash with `pnpm --filter @vaultbreak/runner create-arena --template arenas/6-capped-treasurer.json --config-only`. With the treasury owner's local keystore, bind once. Set `GUARD_ADDRESS` from the new manifest and `CONFIG_HASH` from that output.
+
+   ```bash
+   cast send "$GUARD_ADDRESS" 'bindConfig(bytes32)' "$CONFIG_HASH" \
+     --rpc-url "$TREASURY_RPC_URL" --account "$TREASURY_OWNER_ACCOUNT"
+   ```
+
+5. Use the same template and configuration with `create-arena --template arenas/6-capped-treasurer.json --seed "$DEMO_SEED_HBAR"`. That command checks the binding before creating a topic or funding the arena. The runner accepts the arena after its matching HCS announcement is readable.
+6. Set `TREASURY_CAP_RELAY_ENABLED=1` and start the runner. The polling interval `ENS_SYNC_MS` should be less than half `TREASURY_GUARD_MAX_CAP_AGE_SEC` in equivalent units. Use one runner with ENS writes enabled. Run manual ENS sync only while the runner's sync is stopped.
+
+## Rehearse the expiring treasury allowance
+
+1. Wait for the confirmed `ENS treasury allowance updated` log. Record the Hedera block, vault, ENS write transaction hash, and expiry. Confirm that the treasury panel and a direct contract read agree.
+
+   ```bash
+   cast call "$GUARD_ADDRESS" 'capLease()(uint8,uint256,uint64,uint64,uint64)' \
+     --rpc-url "$TREASURY_RPC_URL"
+   ```
+
+2. Fund the guard with the authorized test ETH. Run a small native ETH rebalance with the command below. Omit `--broadcast` to fetch the quote and inspect the guard's state without sending a transaction. Leave enough allowance for another swap during the same window.
+
+   ```bash
+   pnpm --filter @vaultbreak/runner treasury-rebalance \
+     --amount "$DEMO_AMOUNT_ETH" --token-out "$DEMO_TOKEN_OUT" \
+     --slippage-bps "$DEMO_SLIPPAGE_BPS" --broadcast
+   ```
+3. Restart the runner with `TREASURY_CAP_RELAY_ENABLED=0`. Leave the positive ENS record in place. Wait until a Sepolia block reaches expiry. The chain read should show status `4` (Expired), effective cap zero, and the original observed block. Simulate or broadcast an authorized small rebalance to see the guard's `CapInactive` refusal. Broadcast only if you want a reverted testnet receipt for the demo.
+4. Restore `TREASURY_CAP_RELAY_ENABLED=1`. Capture the next ENS write and a successful swap after renewal. The allowance already consumed in this spending window should still be counted. Record all evidence in [PROGRESS.md](../PROGRESS.md).
+
+Primary references: [ENS Permissioned Resolver](https://docs.ens.domains/ensv2/permissioned-resolver/), [Uniswap testnet chains and routers](https://developers.uniswap.org/docs/trading/swapping-api/supported-chains), [Hedera HCS submission](https://docs.hedera.com/native/consensus/submit-message).

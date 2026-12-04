@@ -179,6 +179,12 @@ export interface GuardView {
   capKey: string;
   router: string;
   capCents: string;
+  lease?: {
+    state: "unbound" | "unavailable" | "invalid" | "future" | "expired" | "active";
+    observedAt: number | null;
+    expiresAt: number | null;
+    sourceBlock: string | null;
+  };
   spentCents: string;
   remainingCents: string;
   windowSec: number;

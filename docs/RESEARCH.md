@@ -64,3 +64,16 @@ Checked live, not from memory. Re-check on Dec 3.
 ## Update, Nov 23, 2026: sponsors and winners re-researched
 
 See `reports/Agentic Markets winning strategy.md` (sources inline) and SPEC.md section 2d. Short version: Hedera $15,000, Uniswap $5,000 and ENS $5,000 are listed; ENS was added. Recent finalists are mechanism-first agent infrastructure with measured numbers (Cordon, Novi Corpus, OnchainRouter, TARE); jailbreak/red-team projects won no prizes; 41 guardrail projects at ETHOnline 2026 produced one finalist. No project sets an agent's spending limit from a surviving paid-attack bounty, so that is the claim to lead with. ENS ranked winners (ACL, Aegis) use live ENS records that gate a real decision (ENSIP-25/26, ERC-8004). Uniswap rewards real use of its stack with FEEDBACK.md, the feedback form and exact README pointers. Hedera's 2026 agent track names the Blocky402 facilitator, with bonus points for ERC-8004 identity and HCS audit trails.
+
+## Agentic Markets Continuity · December 4, 2026
+
+| Project | What its public demo or submission made easy to verify |
+| --- | --- |
+| Bramble | A registered peer loses network access when its authorization is revoked. The closing ceremony shows a clear state change and the underlying ENS/Hedera roles. [Mumbai closing ceremony](https://streameth.org/ethglobal/ethglobal-mumbai?tab=livestream&v=yt-jlnFE41UPQ4) |
+| Aven | Compared dynamic fees with fixed-fee and delayed-price controls on the same replay. ETHGlobal lists a Uniswap prize placement. [Aven](https://ethglobal.com/showcase/aven-fi9ff) |
+| CashETH | Showed a complete working-capital lifecycle ending in paid agent API calls and loan repayment. ETHGlobal lists first place in Hedera's x402 track. [CashETH](https://ethglobal.com/showcase/casheth-1qy5a) |
+| SupaBrain | Demonstrated scoped ENS policies and signed Arkiv handoffs. For Vaultbreak, put one successful financial action, one refusal and their evidence at the start, then explain the supporting identity and settlement layers. This is a demo design inference. [SupaBrain](https://ethglobal.com/showcase/supabrain-k41wx) |
+
+Siege already demonstrated a paid agent guard arena. Indenture demonstrated Uniswap enforcement of a treasury mandate. Vaultbreak's Continuity feature makes the amount of test capital at stake for an exact agent configuration determine a short-lived spending allowance on another chain. A judge can compare the same positive ENS record before and after expiry and see the contract change its decision without a revocation transaction. [Siege](https://ethglobal.com/showcase/siege-5fq0v), [Indenture](https://ethglobal.com/showcase/indenture-h92cw)
+
+The submission targets **Build with Uniswap (Continuity)** and **Built on Hedera (Continuity)**. The Uniswap listing requires an open-source repository, `FEEDBACK.md`, and the developer feedback form. Hedera requests clear pre-event disclosure, substantive event work, and a demo under five minutes. ENS and Finalist eligibility warrant written confirmation. [Agentic Markets prizes](https://ethglobal.com/events/agenticmarkets/prizes)
