@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { HCS_MAX_CHUNKS, sha256Utf8 } from "@vaultbreak/shared";
 import { writeDurableJson } from "../durableJson.js";
+import type { RunnerState } from "../postgresState.js";
 
 /** Hedera Consensus Service: create topics, submit messages, get their consensus sequence numbers. */
 export interface Ledger {
@@ -35,6 +36,7 @@ export interface HieroOptions {
   operatorId: string;
   operatorKey: string; // ECDSA hex
   refundDir?: string;
+  state?: RunnerState;
 }
 
 const REFUND_ATTEMPTS = 3;
@@ -75,21 +77,19 @@ export class HieroLedger implements Ledger, Payments {
   }
 
   async refund(toAccountId: string, tinybar: bigint, memo: string, attempts = REFUND_ATTEMPTS): Promise<string> {
-    const dir = this.opts.refundDir;
-    if (!dir) throw new Error("refund journal is not configured");
-    mkdirSync(dir, { recursive: true, mode: 0o700 });
-    const file = join(dir, `${sha256Utf8(memo)}.json`);
+    if (!this.opts.state && !this.opts.refundDir) throw new Error("refund journal is not configured");
+    const key = sha256Utf8(memo);
     const amountText = tinybar.toString();
-    const known = existsSync(file) ? refundSchema.parse(JSON.parse(readFileSync(file, "utf8"))) : null;
+    const known = await this.readRefund(key);
     if (known && (known.to !== toAccountId || known.amount !== amountText)) throw new Error("refund differs from its journaled terms");
     if (known?.confirmed) return known.txId;
     const entry = known ?? {
       to: toAccountId, amount: amountText, txId: TransactionId.generate(this.operatorId).toString(), confirmed: false,
     };
-    if (!known) writeDurableJson(file, entry);
+    if (!known) await this.saveRefund(key, entry, true);
     const txId = TransactionId.fromString(entry.txId);
-    const confirm = () => {
-      writeDurableJson(file, { ...entry, confirmed: true });
+    const confirm = async () => {
+      await this.saveRefund(key, { ...entry, confirmed: true });
       return entry.txId;
     };
     const previouslyConfirmed = known
@@ -122,17 +122,37 @@ export class HieroLedger implements Ledger, Payments {
   }
 
   async findRefund(to: string, memo: string, amount: bigint): Promise<string | null> {
-    if (!this.opts.refundDir) return null;
-    const file = join(this.opts.refundDir, `${sha256Utf8(memo)}.json`);
-    if (!existsSync(file)) return null;
-    const entry = refundSchema.parse(JSON.parse(readFileSync(file, "utf8")));
+    const key = sha256Utf8(memo);
+    const entry = await this.readRefund(key);
+    if (!entry) return null;
     if (entry.to !== to || entry.amount !== amount.toString()) throw new Error("refund differs from its journaled terms");
     if (entry.confirmed) return entry.txId;
 
     const receipt = await new TransactionReceiptQuery().setTransactionId(TransactionId.fromString(entry.txId)).execute(this.client).catch(() => null);
     if (receipt?.status !== Status.Success) throw new Error(`refund receipt needs reconciliation: ${entry.txId}`);
-    writeDurableJson(file, { ...entry, confirmed: true });
+    await this.saveRefund(key, { ...entry, confirmed: true });
     return entry.txId;
+  }
+
+  private async readRefund(key: string) {
+    if (this.opts.state) {
+      const value = await this.opts.state.get("refunds", key);
+      return value === undefined ? null : refundSchema.parse(value);
+    }
+    if (!this.opts.refundDir) return null;
+    const file = join(this.opts.refundDir, `${key}.json`);
+    return existsSync(file) ? refundSchema.parse(JSON.parse(readFileSync(file, "utf8"))) : null;
+  }
+
+  private async saveRefund(key: string, entry: z.infer<typeof refundSchema>, create = false) {
+    if (this.opts.state) {
+      if (create) return this.opts.state.insert("refunds", key, entry);
+      return this.opts.state.put("refunds", key, entry);
+    }
+    const dir = this.opts.refundDir;
+    if (!dir) throw new Error("refund journal is not configured");
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    writeDurableJson(join(dir, `${key}.json`), entry);
   }
 
   close(): void {

@@ -18,6 +18,7 @@ import type { WalletView } from "./wallets.js";
 import type { treasuryMonitor } from "./treasury/monitor.js";
 import type { TreasuryCapSource } from "./ens/capRelay.js";
 import { startEnsSync } from "./ens/runnerSync.js";
+import type { RunnerState } from "./postgresState.js";
 
 /**
  * Wires the runner together from its parts. index.ts builds the Hedera parts from .env;
@@ -46,6 +47,7 @@ export interface RunnerConfig {
   factory: Address;
   registry: Address;
   dataDir: string;
+  journal?: RunnerState;
   quoteTtlSeconds: number;
   quoteLimits?: QuoteLimits;
   trustLocalProxy?: boolean;
@@ -74,13 +76,14 @@ export async function startRunner(cfg: RunnerConfig): Promise<{ server: Server; 
   mkdirSync(resolve(cfg.dataDir, "configs"), { recursive: true });
   const scopePath = join(cfg.dataDir, "deployment.json");
   const scope = [cfg.chain.chain.id, cfg.factory.toLowerCase(), cfg.registry.toLowerCase(), cfg.gate.payTo];
-  if (existsSync(scopePath)) {
+  if (!cfg.journal && existsSync(scopePath)) {
     const previous = JSON.parse(readFileSync(scopePath, "utf8"));
     if (JSON.stringify(previous) !== JSON.stringify(scope)) throw new Error("RUNNER_DATA_DIR belongs to another deployment");
-  } else {
+  } else if (!cfg.journal) {
     writeDurableJson(scopePath, scope);
   }
   const configs = new ConfigStore(cfg.dataDir);
+  for (const { key, value } of await cfg.journal?.list("configs") ?? []) configs.add(key, value);
   const quotes = new QuoteBook(cfg.quoteTtlSeconds * 1000, Date.now, cfg.quoteLimits);
   const listeners = new Set<(e: AttemptEvent) => void>();
   const arenas = new Map<number, ArenaRef>();
@@ -100,6 +103,7 @@ export async function startRunner(cfg: RunnerConfig): Promise<{ server: Server; 
   const queues = new ArenaQueues(deps, (id) => arenas.get(id));
   const intake = new PaymentIntake({
     dataDir: cfg.dataDir,
+    state: cfg.journal,
     ledger: cfg.ledger,
     topics: cfg.topics,
     queues,
@@ -107,6 +111,7 @@ export async function startRunner(cfg: RunnerConfig): Promise<{ server: Server; 
     received: (p) => cfg.trust.paymentReceived(p.paymentTx, BigInt(p.amount), p.attackerAccount),
     log: cfg.log,
   });
+  await intake.restore();
   const syncArenas = arenaDiscovery({
     chain: cfg.chain,
     factory: cfg.factory,
@@ -124,7 +129,8 @@ export async function startRunner(cfg: RunnerConfig): Promise<{ server: Server; 
         }
         confirmed.push(p);
       }
-      const recovered = confirmed.filter((p) => intake.adopt(p.ordered, p.orderedSeq));
+      const recovered: typeof confirmed = [];
+      for (const p of confirmed) if (await intake.adopt(p.ordered, p.orderedSeq)) recovered.push(p);
       arenas.set(arena.arenaId, arena);
       for (const p of recovered) queues.enqueue(arena.arenaId, p);
     },
@@ -214,9 +220,11 @@ export async function startRunner(cfg: RunnerConfig): Promise<{ server: Server; 
     server,
     stop: (onClosed) => {
       clearInterval(timer);
-      ens?.stop();
+      const writer = ens?.stop();
       shutdown.abort();
-      server.close(onClosed);
+      server.close(() => {
+        void Promise.allSettled([maintenance, writer]).then(() => queues.idle()).finally(onClosed);
+      });
     },
   };
 }

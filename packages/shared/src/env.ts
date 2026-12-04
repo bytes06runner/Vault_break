@@ -75,6 +75,8 @@ export const envSchema = {
   WEB_ORIGINS: nonEmpty,
   /** Folder for black-box agent configs, keyed by configHash (never published). */
   RUNNER_DATA_DIR: nonEmpty,
+  RUNNER_DATABASE_URL: z.string().trim().url().refine((value) => /^postgres(?:ql)?:\/\//.test(value), "must be a PostgreSQL URL"),
+  RUNNER_STATE_BOOTSTRAP: nonEmpty,
   NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID: nonEmpty,
   /** Runner API as seen from the browser and the web server (the web app reads everything else from its /info). */
   NEXT_PUBLIC_RUNNER_URL: z.union([url, z.string().regex(/^\/[a-z0-9-]+$/, "a same-origin path like /runner")]),

@@ -17,7 +17,7 @@ export function startEnsSync(opts: {
   capSource?: TreasuryCapSource;
   subscribe: (fn: () => void) => () => void;
   log: (msg: string, extra?: Record<string, unknown>) => void;
-}): { stop: () => void } | null {
+}): { stop: () => Promise<void> | null } | null {
   let env;
   try {
     env = loadEnv(["ENS_NETWORK", "ENS_RPC_URL", "ENS_PARENT_LABEL", "ENS_WRITER_KEY", "RUNNER_URL", "PUBLIC_SITE_URL", "ENS_SYNC_MS", "ENS_SYNC_DEBOUNCE_MS", "HEDERA_NETWORK"]);
@@ -123,6 +123,7 @@ export function startEnsSync(opts: {
       off();
       clearInterval(timer);
       if (debounce) clearTimeout(debounce);
+      return running;
     },
   };
 }

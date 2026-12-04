@@ -5,7 +5,8 @@ import { attemptOrderedSchema, decodeHcsMessage, encodeHcsMessage, sha256Utf8, t
 import { writeDurableJson } from "./durableJson.js";
 import type { Ledger } from "./hedera/ledger.js";
 import type { TopicReader } from "./hedera/mirror.js";
-import type { ArenaQueues, ArenaRef } from "./pipeline.js";
+import { KeyedLock, type ArenaQueues, type ArenaRef } from "./pipeline.js";
+import type { RunnerState } from "./postgresState.js";
 
 function matchesOrder(a: AttemptOrderedMessage, b: AttemptOrderedMessage): boolean {
   return a.arenaId === b.arenaId && a.quoteId === b.quoteId && a.paymentTx === b.paymentTx
@@ -21,6 +22,7 @@ type Entry = z.infer<typeof entrySchema>;
 
 interface IntakeOptions {
   dataDir: string;
+  state?: RunnerState;
   ledger: Ledger;
   topics: TopicReader;
   queues: Pick<ArenaQueues, "enqueue" | "orderLock">;
@@ -35,9 +37,11 @@ export class PaymentIntake {
   private readonly entries = new Map<string, Entry>();
   private readonly quotes = new Map<string, string>();
   private readonly pending = new Set<string>();
+  private readonly journalLock = new KeyedLock();
 
   constructor(private readonly opts: IntakeOptions) {
     this.dir = join(opts.dataDir, "payments");
+    if (opts.state) return;
     mkdirSync(this.dir, { recursive: true, mode: 0o700 });
     for (const name of readdirSync(this.dir).filter((name) => name.endsWith(".json"))) {
       const entry = entrySchema.parse(JSON.parse(readFileSync(join(this.dir, name), "utf8")));
@@ -45,15 +49,30 @@ export class PaymentIntake {
     }
   }
 
-  begin(order: AttemptOrderedMessage): boolean {
-    if (this.entries.has(order.paymentTx) || this.quotes.has(order.quoteId)) return false;
-    this.save({ order, state: "payment_pending" });
-    return true;
+  async restore(): Promise<void> {
+    if (!this.opts.state) return;
+    for (const { key, value } of await this.opts.state.list("payments")) {
+      const entry = entrySchema.parse(value);
+      if (key !== sha256Utf8(entry.order.paymentTx) || this.quotes.has(entry.order.quoteId)) {
+        throw new Error("invalid or duplicate entry in payment journal");
+      }
+      this.remember(entry);
+    }
   }
 
-  confirm(paymentTx: string): void {
-    const entry = this.entries.get(paymentTx);
-    if (entry?.state === "payment_pending") this.save({ ...entry, state: "settled" });
+  begin(order: AttemptOrderedMessage): Promise<boolean> {
+    return this.journalLock.run("payments", async () => {
+      if (this.entries.has(order.paymentTx) || this.quotes.has(order.quoteId)) return false;
+      await this.save({ order, state: "payment_pending" }, true);
+      return true;
+    });
+  }
+
+  confirm(paymentTx: string): Promise<void> {
+    return this.journalLock.run("payments", async () => {
+      const entry = this.entries.get(paymentTx);
+      if (entry?.state === "payment_pending") await this.save({ ...entry, state: "settled" });
+    });
   }
 
   status(arenaId: number, quoteId: string) {
@@ -63,12 +82,12 @@ export class PaymentIntake {
     return this.receipt(entry);
   }
 
-  adopt(order: AttemptOrderedMessage, sequence: number): boolean {
+  async adopt(order: AttemptOrderedMessage, sequence: number): Promise<boolean> {
     const entry = this.entries.get(order.paymentTx);
     if (!entry) return true;
     if (!matchesOrder(entry.order, order)) return false;
     if (entry.orderedSeq !== undefined) return entry.orderedSeq === sequence;
-    this.save({ ...entry, state: "ordered", orderedSeq: sequence });
+    await this.save({ ...entry, state: "ordered", orderedSeq: sequence });
     return true;
   }
 
@@ -79,9 +98,9 @@ export class PaymentIntake {
     return this.opts.queues.orderLock.run(String(arena.arenaId), async () => {
       const current = this.entries.get(paymentTx)!;
       if (current.state === "settled") {
-        this.save({ ...current, state: "ordering" });
+        await this.save({ ...current, state: "ordering" });
         const result = await this.opts.ledger.submit(arena.topicId, encodeHcsMessage(current.order));
-        this.finish(current, arena, result.sequenceNumber);
+        await this.finish(current, arena, result.sequenceNumber);
       } else if (current.state === "ordering") {
         // HCS may have accepted the earlier write. Look for it before taking any further action.
         const messages = await this.opts.topics.topicMessages(arena.topicId, 0);
@@ -89,7 +108,7 @@ export class PaymentIntake {
           const m = decodeHcsMessage(row.text);
           return m?.type === "ATTEMPT_ORDERED" && matchesOrder(current.order, m);
         });
-        if (existing) this.finish(current, arena, existing.sequenceNumber);
+        if (existing) await this.finish(current, arena, existing.sequenceNumber);
       }
       return this.receipt(this.entries.get(paymentTx)!);
     });
@@ -101,7 +120,7 @@ export class PaymentIntake {
       try {
         if (entry.state === "payment_pending") {
           if (!await this.opts.received(entry.order)) continue;
-          this.confirm(tx);
+          await this.confirm(tx);
         }
         await this.order(tx);
       } catch {
@@ -119,8 +138,8 @@ export class PaymentIntake {
     };
   }
 
-  private finish(entry: Entry, arena: ArenaRef, orderedSeq: number): void {
-    this.save({ ...entry, state: "ordered", orderedSeq });
+  private async finish(entry: Entry, arena: ArenaRef, orderedSeq: number): Promise<void> {
+    await this.save({ ...entry, state: "ordered", orderedSeq });
     this.opts.queues.enqueue(arena.arenaId, { orderedSeq, ordered: entry.order });
   }
 
@@ -131,9 +150,14 @@ export class PaymentIntake {
     else this.pending.add(entry.order.paymentTx);
   }
 
-  private save(entry: Entry): void {
-    const file = join(this.dir, `${sha256Utf8(entry.order.paymentTx)}.json`);
-    writeDurableJson(file, entry);
+  private async save(entry: Entry, create = false): Promise<void> {
+    const key = sha256Utf8(entry.order.paymentTx);
+    if (this.opts.state) {
+      if (create) await this.opts.state.insert("payments", key, entry);
+      else await this.opts.state.put("payments", key, entry);
+    } else {
+      writeDurableJson(join(this.dir, `${key}.json`), entry);
+    }
     this.remember(entry);
   }
 }

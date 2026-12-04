@@ -9,8 +9,8 @@ RUN pnpm --filter @vaultbreak/web... --filter @vaultbreak/runner... install --fr
 
 FROM workspace AS runner
 ENV NODE_ENV=production
-# Mount a private volume that the container's node user can write.
-CMD ["pnpm", "--filter", "@vaultbreak/runner", "start"]
+WORKDIR /workspace/apps/runner
+CMD ["node", "--import", "tsx", "src/index.ts"]
 
 FROM workspace AS web
 ARG NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID
@@ -22,4 +22,5 @@ ENV NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID=${NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID}
     PORT=3000
 RUN test -n "$RUNNER_URL" && test -n "$NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID" && pnpm --filter @vaultbreak/web build
 ENV NODE_ENV=production
-CMD ["sh", "-c", "exec pnpm --filter @vaultbreak/web start --hostname 0.0.0.0 --port \"$PORT\""]
+WORKDIR /workspace/apps/web
+CMD ["sh", "-c", "exec node node_modules/next/dist/bin/next start --hostname 0.0.0.0 --port \"$PORT\""]

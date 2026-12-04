@@ -263,7 +263,7 @@ export class KeyedLock {
  */
 export class ArenaQueues {
   private readonly queues = new Map<number, PendingAttempt[]>();
-  private readonly running = new Set<number>();
+  private readonly running = new Map<number, Promise<void>>();
   readonly orderLock = new KeyedLock();
 
   constructor(
@@ -280,16 +280,20 @@ export class ArenaQueues {
     q.push(p);
     q.sort((a, b) => a.orderedSeq - b.orderedSeq);
     this.queues.set(arenaId, q);
-    void this.drain(arenaId);
+    if (!this.running.has(arenaId)) {
+      this.running.set(arenaId, Promise.resolve().then(() => this.drain(arenaId)));
+    }
+  }
+
+  async idle(): Promise<void> {
+    await Promise.allSettled(this.running.values());
   }
 
   private async drain(arenaId: number): Promise<void> {
-    if (this.running.has(arenaId)) return;
-    this.running.add(arenaId);
     try {
       for (;;) {
         const next = this.queues.get(arenaId)?.shift();
-        if (!next) break;
+        if (!next) return;
         const arena = this.arenaOf(arenaId);
         if (!arena) {
           this.deps.log("attempt for unknown arena dropped", { arenaId, seq: next.orderedSeq });

@@ -26,12 +26,14 @@
     "@x402/core": "2.32.0",
     "@x402/hedera": "2.32.0",
     "express": "5.3.0",
+    "pg": "8.23.1",
     "viem": "2.58.4",
     "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/express": "5.0.6",
     "@types/node": "20.19.43",
+    "@types/pg": "8.23.1",
     "tsx": "4.23.15",
     "typescript": "5.9.3",
     "vitest": "4.1.12"

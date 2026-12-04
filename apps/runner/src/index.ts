@@ -15,6 +15,7 @@ import { startRunner } from "./runtime.js";
 import { UniswapClient } from "./treasury/uniswap.js";
 import { TreasuryWallet } from "./treasury/wallet.js";
 import { walletReader } from "./wallets.js";
+import { openPostgresState } from "./postgresState.js";
 
 /** Production entry point: everything from .env and deployments/hedera-<network>.json. */
 const env = loadEnv([
@@ -57,7 +58,19 @@ const operatorAccount = await mirror.account(env.HEDERA_OPERATOR_ID);
 if (operatorAccount.evmAddress?.toLowerCase() !== chain.account.address.toLowerCase()) {
   throw new Error("Hedera payment recipient does not match the operator signer");
 }
-const hiero = new HieroLedger({ network: env.HEDERA_NETWORK, operatorId: env.HEDERA_OPERATOR_ID, operatorKey: env.HEDERA_OPERATOR_KEY, refundDir: join(env.RUNNER_DATA_DIR, "refunds") });
+const journal = process.env.RUNNER_DATABASE_URL ? await openPostgresState({
+  connectionString: loadEnv(["RUNNER_DATABASE_URL"]).RUNNER_DATABASE_URL,
+  scope: [deployment.chainId, factoryAddress.toLowerCase(), registryAddress.toLowerCase(), env.HEDERA_OPERATOR_ID],
+  bootstrap: process.env.RUNNER_STATE_BOOTSTRAP ? loadEnv(["RUNNER_STATE_BOOTSTRAP"]).RUNNER_STATE_BOOTSTRAP : undefined,
+  onDisconnect: () => {
+    log("state journal connection lost; restarting to reload durable state");
+    process.exit(1);
+  },
+}).catch(() => { throw new Error("could not initialize the private PostgreSQL journal"); }) : undefined;
+const hiero = new HieroLedger({
+  network: env.HEDERA_NETWORK, operatorId: env.HEDERA_OPERATOR_ID, operatorKey: env.HEDERA_OPERATOR_KEY,
+  refundDir: join(env.RUNNER_DATA_DIR, "refunds"), state: journal,
+});
 const operatorPublicKey = PrivateKey.fromStringECDSA(env.HEDERA_OPERATOR_KEY).publicKey.toStringRaw().toLowerCase();
 const { llmFor, available } = llmRouterFromEnv();
 if (available.length === 0) throw new Error("no LLM key set: add GROQ_API_KEY, GEMINI_API_KEY or ANTHROPIC_API_KEY to .env");
@@ -136,6 +149,7 @@ const runner = await startRunner({
   factory: factoryAddress,
   registry: registryAddress,
   dataDir: env.RUNNER_DATA_DIR,
+  journal,
   quoteTtlSeconds: Number(env.X402_QUOTE_TTL_SECONDS),
   quoteLimits: {
     perClient: Number(env.RUNNER_QUOTE_LIMIT_PER_CLIENT),
@@ -182,7 +196,10 @@ const runner = await startRunner({
 });
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
-  process.once(signal, () => runner.stop(() => hiero.close()));
+  process.once(signal, () => runner.stop(() => {
+    hiero.close();
+    if (journal) void journal.close().finally(() => process.exit());
+  }));
 }
 
 /** ENS names for the site, if `ens setup` has run on this network (else null and the site shows none). */

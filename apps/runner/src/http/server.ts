@@ -376,7 +376,7 @@ export function createServer(d: ServerDeps): Express {
       message: body.data.message,
     };
     try {
-      if (!d.intake.begin(ordered)) {
+      if (!await d.intake.begin(ordered)) {
         if (paying) d.quotes.release(quote.id);
         return send(res, 409, { error: "payment_already_submitted", paymentTx: intent.paymentTx });
       }
@@ -390,7 +390,7 @@ export function createServer(d: ServerDeps): Express {
       const settle = await d.gate.processSettlement(result.paymentPayload, result.paymentRequirements, result.declaredExtensions);
       if (settle.success && normalizePaymentId(settle.transaction) === intent.paymentTx) {
         headers = settle.headers;
-        d.intake.confirm(intent.paymentTx);
+        await d.intake.confirm(intent.paymentTx);
         await d.intake.order(intent.paymentTx);
       }
     } catch {
