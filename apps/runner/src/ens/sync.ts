@@ -139,17 +139,19 @@ function encodeWrite(w: EnsWrite): Hex {
 export async function applyWrites(opts: {
   pub: PublicClient;
   resolver: Address;
-  owner: WalletClient;
+  owner?: WalletClient;
   writer: WalletClient;
   writes: EnsWrite[];
 }): Promise<{ tx: Hex; count: number; signer: "owner" | "writer" }[]> {
-  const sameSigner = opts.owner.account!.address.toLowerCase() === opts.writer.account!.address.toLowerCase();
-  const groups: [("owner" | "writer"), WalletClient, EnsWrite[]][] = sameSigner
-    ? [["owner", opts.owner, opts.writes]]
-    : [
-        ["owner", opts.owner, opts.writes.filter((w) => !w.byWriter)],
-        ["writer", opts.writer, opts.writes.filter((w) => w.byWriter)],
-      ];
+  const groups: [("owner" | "writer"), WalletClient, EnsWrite[]][] = [];
+  if (opts.owner && opts.owner.account!.address.toLowerCase() === opts.writer.account!.address.toLowerCase()) {
+    groups.push(["owner", opts.owner, opts.writes]);
+  } else {
+    const ownerWrites = opts.writes.filter((w) => !w.byWriter);
+    if (ownerWrites.length && !opts.owner) throw new Error("ENS owner writes require an owner signer");
+    if (opts.owner) groups.push(["owner", opts.owner, ownerWrites]);
+    groups.push(["writer", opts.writer, opts.writes.filter((w) => w.byWriter)]);
+  }
   const done: { tx: Hex; count: number; signer: "owner" | "writer" }[] = [];
   for (const [signer, client, ws] of groups) {
     if (ws.length === 0) continue;

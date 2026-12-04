@@ -2,7 +2,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createPublicClient, createWalletClient, defineChain, http, type Address, type Hex, type PublicClient } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { findRepoRoot, loadEnsDeployment, loadEnv, loadErc8004Identities, VB_KEYS } from "@vaultbreak/shared";
+import { findRepoRoot, loadEnsDeployment, loadEnv, loadErc8004Identities, VB_KEYS, WRITER_KEYS } from "@vaultbreak/shared";
+import { assertEnsParent } from "./parent.js";
 import { planCapWrite, type TreasuryCapSource } from "./capRelay.js";
 import { collectDesired } from "./collect.js";
 import { applyWrites, pendingWrites } from "./sync.js";
@@ -19,7 +20,7 @@ export function startEnsSync(opts: {
 }): { stop: () => void } | null {
   let env;
   try {
-    env = loadEnv(["ENS_NETWORK", "ENS_RPC_URL", "ENS_PARENT_LABEL", "ENS_WRITER_KEY", "BUILDER_KEY", "RUNNER_URL", "PUBLIC_SITE_URL", "ENS_SYNC_MS", "ENS_SYNC_DEBOUNCE_MS", "HEDERA_NETWORK"]);
+    env = loadEnv(["ENS_NETWORK", "ENS_RPC_URL", "ENS_PARENT_LABEL", "ENS_WRITER_KEY", "RUNNER_URL", "PUBLIC_SITE_URL", "ENS_SYNC_MS", "ENS_SYNC_DEBOUNCE_MS", "HEDERA_NETWORK"]);
   } catch (e) {
     opts.log("ENS sync off: settings missing", { error: String(e).split("\n")[0] });
     return null;
@@ -29,7 +30,7 @@ export function startEnsSync(opts: {
     opts.log("ENS sync off: run `pnpm --filter @vaultbreak/runner ens setup` first");
     return null;
   }
-  const state = JSON.parse(readFileSync(stateFile, "utf8")) as { resolver: string; parent: string };
+  const state = JSON.parse(readFileSync(stateFile, "utf8")) as { resolver: Address; owner: Address; writer: Address; parent: string; chainId: number };
   const d = loadEnsDeployment(env.ENS_NETWORK);
   const chain = defineChain({
     id: d.chainId,
@@ -38,8 +39,14 @@ export function startEnsSync(opts: {
     rpcUrls: { default: { http: [env.ENS_RPC_URL] } },
   });
   const pub = createPublicClient({ chain, transport: http(env.ENS_RPC_URL) }) as PublicClient;
-  const owner = createWalletClient({ chain, account: privateKeyToAccount(env.BUILDER_KEY as Hex), transport: http(env.ENS_RPC_URL) });
   const writer = createWalletClient({ chain, account: privateKeyToAccount(env.ENS_WRITER_KEY as Hex), transport: http(env.ENS_RPC_URL) });
+
+  if (state.parent !== `${env.ENS_PARENT_LABEL}.eth` || state.chainId !== d.chainId
+    || state.writer.toLowerCase() !== writer.account.address.toLowerCase()
+    || state.owner.toLowerCase() === writer.account.address.toLowerCase()) {
+    opts.log("ENS sync off: expected the configured parent and a separate writer");
+    return null;
+  }
 
   let running: Promise<void> | null = null;
   let again = false;
@@ -51,11 +58,19 @@ export function startEnsSync(opts: {
       return;
     }
     running = (async () => {
+      try {
+        if (await pub.getChainId() !== state.chainId) throw new Error("ENS RPC chain mismatch");
+        await assertEnsParent(pub, d.contracts.ETHRegistry as Address, env.ENS_PARENT_LABEL, state);
+      } catch {
+        opts.log("ENS sync deferred: unable to verify the parent");
+        return;
+      }
+
       if (opts.capSource) {
         try {
-          const cap = await planCapWrite(opts.capSource, pub, state.resolver as Address, owner.account.address, state.parent);
+          const cap = await planCapWrite(opts.capSource, pub, state.resolver as Address, state.owner, state.parent);
           if (cap && !stopped) {
-            const done = await applyWrites({ pub, resolver: state.resolver as Address, owner, writer, writes: [cap.write] });
+            const done = await applyWrites({ pub, resolver: state.resolver as Address, writer, writes: [cap.write] });
             opts.log("ENS treasury allowance updated", { ...cap.evidence, name: cap.write.name, tx: done[0]?.tx });
           }
         } catch (e) {
@@ -69,22 +84,26 @@ export function startEnsSync(opts: {
           parent: state.parent,
           erc8004: loadErc8004Identities(`hedera-${env.HEDERA_NETWORK}`),
         });
-        const changed = (await pendingWrites(pub, state.resolver as Address, want)).filter((w) => w.key !== VB_KEYS.updated);
+        const live = want.map(({ name, text }) => ({
+          name, addrs: {},
+          text: Object.fromEntries(Object.entries(text).filter(([key]) => WRITER_KEYS.includes(key) && key !== VB_KEYS.updated)),
+        }));
+        const changed = await pendingWrites(pub, state.resolver, live);
         if (stopped || changed.length === 0) return;
         const touched = new Set(changed.map((w) => w.name));
         const stamps = want.filter((n) => touched.has(n.name) && n.text[VB_KEYS.updated]).map((n) => ({ name: n.name, kind: "text" as const, key: VB_KEYS.updated, value: n.text[VB_KEYS.updated]!, byWriter: true }));
-        const done = await applyWrites({ pub, resolver: state.resolver as Address, owner, writer, writes: [...changed, ...stamps] });
+        const done = await applyWrites({ pub, resolver: state.resolver as Address, writer, writes: [...changed, ...stamps] });
         opts.log("ENS records updated", { names: [...touched], txs: done.map((t) => t.tx) });
       } catch (e) {
         opts.log("ENS sync failed, will retry", { error: String(e).split("\n")[0] });
-      } finally {
-        running = null;
-        if (again) {
-          again = false;
-          void run();
-        }
       }
-    })();
+    })().finally(() => {
+      running = null;
+      if (again) {
+        again = false;
+        void run();
+      }
+    });
   };
 
   let debounce: ReturnType<typeof setTimeout> | null = null;

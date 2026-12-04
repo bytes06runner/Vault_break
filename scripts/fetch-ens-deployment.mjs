@@ -42,5 +42,5 @@ for (const name of names) {
 }
 
 writeFileSync(join(root, "deployments", `ens-${network}.json`), `${JSON.stringify({ network, chainId, source: base, contracts }, null, 2)}\n`);
-writeFileSync(join(root, "packages/shared/src/ensAbi.ts"), src);
+writeFileSync(join(root, "packages/shared/src/ensAbi.ts"), src.trimEnd() + "\n");
 console.log(`fetch-ens-deployment: wrote deployments/ens-${network}.json (${names.length} contracts) and packages/shared/src/ensAbi.ts`);

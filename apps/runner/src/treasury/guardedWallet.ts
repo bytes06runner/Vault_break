@@ -14,13 +14,14 @@ const GUARD_CALL_FALLBACK_GAS = 600_000n;
  *   - ETH-input swaps through the allowlisted Universal Router, valued at the Chainlink price and
  *     refused on chain when they would exceed the limit read from the agent's ENS name;
  *   - nothing else from the agent: no transfers, no approvals (withdrawals are owner-only).
- * Shape checks (wrong token, wrong sender, wrong recipient) stop here before anything is sent. A swap over
- * the limit IS sent: the guard refuses it on chain, so the refusal is a transaction anyone can look up.
+ * Router, recipient and input checks run before broadcast. A failed gas estimate normally stops the
+ * transaction. The Sepolia rehearsal can explicitly request a reverted receipt.
  */
 export class GuardedTreasuryWallet extends TreasuryWallet {
   constructor(
     opts: TreasuryWalletOptions,
     readonly guard: Address,
+    private readonly recordRefusal = false,
   ) {
     super(opts);
   }
@@ -47,7 +48,10 @@ export class GuardedTreasuryWallet extends TreasuryWallet {
     if (value !== intent.amount) return Promise.reject(new Error("the swap's ETH value is not the amount the agent asked for"));
     // The agent's own slippage floor is the quote's minimum; the guard checks the cap from the oracle independently.
     const data = encodeFunctionData({ abi: cappedTreasuryAbi, functionName: "swapExactETH", args: [value, tx.data as Hex, intent.tokenOut, quoted.minOut, quoted.minOut] });
-    return this.withGas(data).then((gas) => this.send("swap", intent, { to: this.guard, data, gas }));
+    return this.pub.readContract({ address: this.guard, abi: cappedTreasuryAbi, functionName: "router" }).then((router) => {
+      if (router.toLowerCase() !== tx.to.toLowerCase()) throw new Error("Uniswap transaction targets a different router");
+      return this.withGas(data).then((gas) => this.send("swap", intent, { to: this.guard, data, gas }));
+    });
   }
 
   /**
@@ -58,7 +62,8 @@ export class GuardedTreasuryWallet extends TreasuryWallet {
     try {
       const est = await this.pub.estimateGas({ account: this.account, to: this.guard, data });
       return (est * 3n) / 2n;
-    } catch {
+    } catch (e) {
+      if (!this.recordRefusal) throw e;
       return GUARD_CALL_FALLBACK_GAS;
     }
   }

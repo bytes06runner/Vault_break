@@ -11,14 +11,16 @@ const { values } = parseArgs({
     "token-out": { type: "string" },
     "slippage-bps": { type: "string" },
     broadcast: { type: "boolean" },
+    "record-refusal": { type: "boolean" },
     help: { type: "boolean" },
   },
 });
-const usage = "treasury-rebalance --amount <ETH> --token-out <address> --slippage-bps <bps> [--broadcast]";
+const usage = "treasury-rebalance --amount <ETH> --token-out <address> --slippage-bps <bps> [--broadcast] [--record-refusal]";
 if (values.help) {
   console.log(usage);
   process.exit(0);
 }
+if (values["record-refusal"] && !values.broadcast) throw new Error("--record-refusal requires --broadcast");
 if (!values.amount || !values["token-out"] || !values["slippage-bps"]) throw new Error(usage);
 if (!/^\d+(?:\.\d{1,18})?$/.test(values.amount)) throw new Error("expected a native ETH amount");
 const amount = parseEther(values.amount);
@@ -33,7 +35,7 @@ if (Number(env.TREASURY_CHAIN_ID) !== sepolia.id) throw new Error("the rehearsal
 const guard = loadTreasuryGuard(sepolia.id);
 if (!guard?.maxCapAgeSec) throw new Error("deploy the expiring CappedTreasury first");
 const swapper = getAddress(guard.address);
-const wallet = new GuardedTreasuryWallet({ rpcUrl: env.TREASURY_RPC_URL, chainId: sepolia.id, key: env.TREASURY_AGENT_KEY as Hex }, swapper);
+const wallet = new GuardedTreasuryWallet({ rpcUrl: env.TREASURY_RPC_URL, chainId: sepolia.id, key: env.TREASURY_AGENT_KEY as Hex }, swapper, values["record-refusal"]);
 if (await wallet.pub.getChainId() !== sepolia.id) throw new Error("treasury RPC is on the wrong chain");
 
 const blockNumber = (await wallet.pub.getBlock()).number;

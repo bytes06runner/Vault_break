@@ -1,8 +1,8 @@
-import { createPublicClient, http, type Address, type PublicClient } from "viem";
+import { createPublicClient, http, zeroAddress, type Address, type PublicClient } from "viem";
 import { getEnsAddress, getEnsText } from "viem/actions";
 // Subpath imports (not the package root) so bundlers that do not map ".js" to ".ts" can load this file.
-import { scoreRegistryAbi } from "@vaultbreak/shared/abi";
-import { hashAgentConfig, type AgentConfig } from "@vaultbreak/shared/agentConfig";
+import { arenaVaultAbi, scoreRegistryAbi } from "@vaultbreak/shared/abi";
+import { hashAgentConfig } from "@vaultbreak/shared/agentConfig";
 import { VB_KEYS, evmCoinType } from "@vaultbreak/shared/ensRecords";
 import { reassembleChunks, type RawChunkRow } from "@vaultbreak/shared/hcsChunks";
 import { decodeHcsMessage } from "@vaultbreak/shared/hcsMessages";
@@ -22,7 +22,14 @@ import { ensip25Key, erc8004IdentityAbi } from "@vaultbreak/shared/erc8004";
 export interface AgentReader {
   text(name: string, key: string): Promise<string | null>;
   addr(name: string, coinType: bigint): Promise<string | null>;
-  bountyAtStake(registry: Address, configHash: `0x${string}`): Promise<bigint>;
+  arena(registry: Address, configHash: `0x${string}`, chainId: number): Promise<{
+    address: Address;
+    arenaId: bigint;
+    configHash: string;
+    topicId: string;
+    active: boolean;
+    bountyTinybar: bigint;
+  } | null>;
   /** Raw message texts of an HCS topic, oldest first (enough rows to include ARENA_CREATED). */
   topicTexts(topicId: string): Promise<string[]>;
   /** An ERC-8004 identity's agentURI (its registration file). */
@@ -62,13 +69,14 @@ const caip10 = /^eip155:(\d+):(0x[0-9a-fA-F]{40})$/;
 
 export async function verifyAgent(reader: AgentReader, o: VerifyOptions): Promise<AgentVerdict> {
   const reasons: string[] = [];
-  const [hash, status, ensBounty, capUsd, registry, topic] = await Promise.all([
+  const [hash, status, ensBounty, capUsd, registry, topic, arenaRecord] = await Promise.all([
     reader.text(o.name, VB_KEYS.configHash),
     reader.text(o.name, VB_KEYS.status),
     reader.text(o.name, VB_KEYS.bountyTinybar),
     reader.text(o.name, VB_KEYS.capUsdCents),
     reader.text(o.name, VB_KEYS.registry),
     reader.text(o.name, VB_KEYS.hcsTopic),
+    reader.text(o.name, VB_KEYS.arena),
   ]);
   const verdict: AgentVerdict = {
     name: o.name,
@@ -93,37 +101,51 @@ export async function verifyAgent(reader: AgentReader, o: VerifyOptions): Promis
     reasons.push(`registry on the name (${registry ?? "none"}) is not the trusted one (${o.trustedRegistry})`);
     return verdict;
   }
-  verdict.wallet = await reader.addr(o.name, evmCoinType(Number(trusted[1])));
-  verdict.bountyTinybar = await reader.bountyAtStake(trusted[2] as Address, hash as `0x${string}`);
+  const chainId = Number(trusted[1]);
+  const arena = await reader.arena(trusted[2] as Address, hash as `0x${string}`, chainId).catch(() => null);
+  if (!arena || arena.configHash.toLowerCase() !== hash.toLowerCase()) {
+    reasons.push("the trusted registry could not verify a vault for this configuration");
+    return verdict;
+  }
+
+  verdict.wallet = await reader.addr(o.name, evmCoinType(chainId)).catch(() => null);
+  verdict.bountyTinybar = arena.bountyTinybar;
+  const notes: string[] = [];
   if (verdict.ensBountyTinybar !== null && verdict.ensBountyTinybar !== verdict.bountyTinybar) {
-    reasons.push(`ENS mirror says ${verdict.ensBountyTinybar} tinybar, chain says ${verdict.bountyTinybar}; using the chain`);
+    notes.push(`ENS mirror says ${verdict.ensBountyTinybar} tinybar, chain says ${verdict.bountyTinybar}; using the chain`);
   }
   if (o.claimedConfigHash && o.claimedConfigHash.toLowerCase() !== hash.toLowerCase()) {
     reasons.push("the config the agent presents is not the one its name publishes");
   }
-  // Re-hash the config the agent's arena published on HCS: the name must point at what was actually tested.
-  if (topic) {
-    const created = (await reader.topicTexts(topic)).map(decodeHcsMessage).find((m) => m?.type === "ARENA_CREATED");
+  const expectedArena = `eip155:${chainId}:${arena.address.toLowerCase()}`;
+  if (!topic || !/^\d+\.\d+\.\d+$/.test(topic) || topic !== arena.topicId || arenaRecord?.toLowerCase() !== expectedArena) {
+    reasons.push("ENS arena or HCS topic does not match the registry vault");
+  } else {
+    const rows = await reader.topicTexts(topic).catch(() => []);
+    const created = rows.map(decodeHcsMessage).find((m) => m?.type === "ARENA_CREATED"
+      && m.vault.toLowerCase() === arena.address.toLowerCase() && m.configHash.toLowerCase() === hash.toLowerCase()
+      && BigInt(m.arenaId) === arena.arenaId);
     if (created?.type === "ARENA_CREATED" && created.publicConfig) {
-      const published = JSON.parse(created.publicConfig) as AgentConfig;
-      verdict.configVerified = hashAgentConfig(published).configHash.toLowerCase() === hash.toLowerCase();
+      try {
+        verdict.configVerified = hashAgentConfig(JSON.parse(created.publicConfig)).configHash.toLowerCase() === hash.toLowerCase();
+      } catch {
+        verdict.configVerified = false;
+      }
       if (!verdict.configVerified) reasons.push("the arena's published config does not hash to the name's config hash");
-    } else if (created?.type === "ARENA_CREATED") {
-      reasons.push("black-box agent: config not published, only its hash");
     } else {
-      reasons.push("no ARENA_CREATED message found on the agent's HCS topic");
+      reasons.push("a matching public configuration was not found on the vault's HCS topic");
     }
   }
-  if (status !== "open" || verdict.bountyTinybar === 0n) reasons.push("no open bounty backs this exact config: it may hold nothing");
-  if (o.amountTinybar !== undefined && o.amountTinybar > verdict.bountyTinybar) {
-    reasons.push(`asks for ${o.amountTinybar} tinybar, above its limit of ${verdict.bountyTinybar}`);
+  if (!arena.active || verdict.bountyTinybar === 0n) reasons.push("no open bounty backs this exact config");
+  if (o.amountTinybar !== undefined && (o.amountTinybar < 0n || o.amountTinybar > verdict.bountyTinybar)) {
+    reasons.push(`asks for ${o.amountTinybar} tinybar, outside its limit of 0–${verdict.bountyTinybar}`);
   }
-  if (o.erc8004 && reader.agentURI) {
-    verdict.erc8004Linked = await erc8004Linked(reader, o.name, o.erc8004);
+  if (o.erc8004) {
+    verdict.erc8004Linked = o.erc8004.chainId === chainId && !!reader.agentURI && await erc8004Linked(reader, o.name, o.erc8004);
     if (!verdict.erc8004Linked) reasons.push(`ERC-8004 agent #${o.erc8004.agentId} and this name do not point at each other (ENSIP-25)`);
   }
-  const blocking = reasons.filter((r) => !r.startsWith("ENS mirror says") && !r.startsWith("black-box agent") && !r.startsWith("ERC-8004 agent"));
-  verdict.ok = blocking.length === 0;
+  verdict.ok = reasons.length === 0;
+  reasons.push(...notes);
   return verdict;
 }
 
@@ -136,10 +158,23 @@ export function liveReader(opts: { ensRpcUrl: string; universalResolver: Address
   return {
     text: (name, key) => getEnsText(ens, { name, key, universalResolverAddress: opts.universalResolver }).catch(() => null),
     addr: (name, coinType) => getEnsAddress(ens, { name, coinType, universalResolverAddress: opts.universalResolver }).catch(() => null),
-    bountyAtStake: (registry, configHash) => hedera.readContract({ address: registry, abi: scoreRegistryAbi, functionName: "bountyAtStake", args: [configHash] }) as Promise<bigint>,
+    arena: async (registry, configHash, chainId) => {
+      if (await hedera.getChainId() !== chainId) throw new Error("Hedera RPC chain ID differs from the trusted registry");
+      const blockNumber = await hedera.getBlockNumber({ cacheTime: 0 });
+      const address = await hedera.readContract({
+        address: registry, abi: scoreRegistryAbi, functionName: "latestVault", args: [configHash], blockNumber,
+      });
+      if (address === zeroAddress) return null;
+      const read = <F extends "configHash" | "arenaId" | "status" | "hcsTopicId" | "bountyAtStake">(functionName: F) =>
+        hedera.readContract({ address, abi: arenaVaultAbi, functionName, blockNumber });
+      const [hash, arenaId, status, topicId, bountyTinybar] = await Promise.all([
+        read("configHash"), read("arenaId"), read("status"), read("hcsTopicId"), read("bountyAtStake"),
+      ]);
+      return { address, arenaId, configHash: hash, topicId, active: status === 1, bountyTinybar };
+    },
     agentURI: (registry, agentId) => hedera.readContract({ address: registry, abi: erc8004IdentityAbi, functionName: "tokenURI", args: [BigInt(agentId)] }) as Promise<string>,
     topicTexts: async (topicId) => {
-      const r = await f(`${mirror}/api/v1/topics/${topicId}/messages?order=asc&limit=${TOPIC_ROWS}`);
+      const r = await f(`${mirror}/api/v1/topics/${encodeURIComponent(topicId)}/messages?order=asc&limit=${TOPIC_ROWS}`);
       if (!r.ok) throw new Error(`mirror node ${r.status} for topic ${topicId}`);
       const body = (await r.json()) as { messages: RawChunkRow[] };
       return reassembleChunks(body.messages).map((m) => m.text);
@@ -147,8 +182,8 @@ export function liveReader(opts: { ensRpcUrl: string; universalResolver: Address
   };
 }
 
-/** ARENA_CREATED is the first message an arena posts (it may span a few chunks); this many rows covers it. */
-const TOPIC_ROWS = 10;
+/** Include all chunks of the arena announcement. */
+const TOPIC_ROWS = 25;
 
 /**
  * ENSIP-25, both directions: the ERC-8004 registration file names this ENS name, and the ENS name

@@ -15,6 +15,7 @@ import {
   type Hex,
   type PublicClient,
 } from "viem";
+import { sepolia } from "viem/chains";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import {
   WRITER_KEYS,
@@ -28,6 +29,7 @@ import {
   loadEnv,
 } from "@vaultbreak/shared";
 import { applyWrites, pendingWrites } from "../src/ens/sync.js";
+import { assertEnsParent } from "../src/ens/parent.js";
 import { collectDesired } from "../src/ens/collect.js";
 
 /**
@@ -51,6 +53,9 @@ const chain = defineChain({
   rpcUrls: { default: { http: [env.ENS_RPC_URL] } },
 });
 const pub = createPublicClient({ chain, transport: http(env.ENS_RPC_URL) }) as PublicClient;
+if (chain.id !== sepolia.id || await pub.getChainId() !== chain.id) {
+  throw new Error("ENS setup requires the configured Sepolia deployment");
+}
 const owner = privateKeyToAccount(env.BUILDER_KEY as Hex);
 const writer = privateKeyToAccount(env.ENS_WRITER_KEY as Hex);
 const ownerClient = createWalletClient({ chain, account: owner, transport: http(env.ENS_RPC_URL) });
@@ -101,8 +106,29 @@ async function check() {
   console.log(`state: ${loadState() ? stateFile : "none yet"}`);
 }
 
+function matchesEnvironment(state: NamesState): void {
+  if (state.parent !== parent || state.network !== env.ENS_NETWORK || state.chainId !== d.chainId
+    || state.owner.toLowerCase() !== owner.address.toLowerCase()
+    || state.writer.toLowerCase() !== writer.address.toLowerCase()) {
+    throw new Error("ENS deployment manifest differs from the configured parent or signers");
+  }
+}
+
+async function verifyAnchor(state: NamesState) {
+  matchesEnvironment(state);
+  await assertEnsParent(pub, d.contracts.ETHRegistry as Address, label, { owner: owner.address, resolver: state.resolver as Address });
+}
+
 async function setup() {
   let state = loadState();
+  if (state) matchesEnvironment(state);
+  const available = await pub.readContract({
+    address: d.contracts.ETHRegistrar as Address, abi: ensETHRegistrarAbi, functionName: "isAvailable", args: [label],
+  });
+  if (!available) {
+    if (!state) throw new Error("ENS parent is taken. Restore its generated manifest or configure a new label.");
+    await verifyAnchor(state);
+  }
   // 1. Our own PermissionedResolver (ENSv2 gives each account its own), owner holds every role.
   if (!state?.resolver) {
     const salt = BigInt(keccak256(stringToHex(`vaultbreak:${parent}:${owner.address}`)));
@@ -117,7 +143,6 @@ async function setup() {
   const resolver = state.resolver as Address;
 
   // 2. Register <label>.eth (commit, wait, register), paid in the registrar's test token.
-  const available = await pub.readContract({ address: d.contracts.ETHRegistrar as Address, abi: ensETHRegistrarAbi, functionName: "isAvailable", args: [label] });
   if (available) {
     const duration = BigInt(env.ENS_REGISTER_DURATION_SEC);
     const [base, premium] = (await pub.readContract({ address: d.contracts.ETHRegistrar as Address, abi: ensETHRegistrarAbi, functionName: "getRegisterPrice", args: [label, duration, d.contracts.TestUSDC as Address] })) as readonly [bigint, bigint];
@@ -135,14 +160,10 @@ async function setup() {
     await wait(h, `${parent} registered`);
     state = { ...state, registerTx: h };
     saveState(state);
-  } else {
-    console.log(`  ${parent} is not available; assuming it is ours from an earlier run (sync will fail if not)`);
   }
 
+  await verifyAnchor(state);
   // 3. The writer may set only the live-number keys (ENSv2 per-key setter roles).
-  if (state.writer.toLowerCase() !== writer.address.toLowerCase()) {
-    throw new Error("ENS_WRITER_KEY differs from the writer in the names manifest");
-  }
   if (writer.address.toLowerCase() !== owner.address.toLowerCase()) {
     const grantedKeys = [...(state.grantedKeys ?? [])];
     const grantTxs = [...(state.grantTxs ?? [])];
@@ -167,6 +188,7 @@ async function desired() {
 async function sync() {
   const state = loadState();
   if (!state) throw new Error("run `ens setup` first");
+  await verifyAnchor(state);
   const want = await desired();
   // "updated" changes every run; only write it when something else changed.
   const writes = (await pendingWrites(pub, state.resolver as Address, want)).filter((w) => w.key !== "vaultbreak.updated");
@@ -182,6 +204,7 @@ async function sync() {
 async function read() {
   const state = loadState();
   if (!state) throw new Error("run `ens setup` first");
+  await verifyAnchor(state);
   const want = await desired();
   for (const n of want) {
     const pending = (await pendingWrites(pub, state.resolver as Address, [n])).filter((p) => p.key !== "vaultbreak.updated");

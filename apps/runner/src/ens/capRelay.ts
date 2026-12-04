@@ -15,7 +15,7 @@ export interface TreasuryCapSource {
   hedera: PublicClient;
   registry: Address;
   guard: TreasuryGuardDeployment;
-  rate: () => Promise<HbarUsdRate & { expiresAtMs: number }>;
+  rate: (observedAt: bigint) => Promise<HbarUsdRate & { expiresAtMs: number }>;
   enrolled: (vault: Address, configHash: Hex) => boolean;
 }
 
@@ -62,7 +62,7 @@ export async function planCapWrite(
       }),
     ]);
     if (owner.toLowerCase() === builder.toLowerCase() && VAULT_STATUS[status] === "open" && bounty > 0n) {
-      const rate = await source.rate();
+      const rate = await source.rate(block.timestamp);
       if (rate.centEquivalent <= 0 || rate.hbarEquivalent <= 0) throw new Error("invalid Hedera exchange rate");
       const rateExpiry = BigInt(Math.floor(rate.expiresAtMs / 1000));
       if (rateExpiry < expiresAt) expiresAt = rateExpiry;
