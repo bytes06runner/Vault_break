@@ -1,8 +1,10 @@
-import { mkdirSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import type { Server } from "node:http";
 import type { Address } from "viem";
-import { decodeHcsMessage } from "@vaultbreak/shared";
+import { writeDurableJson } from "./durableJson.js";
+import { PaymentIntake } from "./paymentIntake.js";
+import { arenaDiscovery } from "./arenaDiscovery.js";
 import type { LlmFor } from "./agent/llmRouter.js";
 import type { VaultChain } from "./chain/vault.js";
 import { ConfigStore } from "./configStore.js";
@@ -36,7 +38,7 @@ export interface RunnerConfig {
    */
   trust: {
     topicIsOurs: (topicId: string) => Promise<boolean>;
-    paymentReceived: (paymentTx: string, amountTinybar: bigint) => Promise<boolean>;
+    paymentReceived: (paymentTx: string, amountTinybar: bigint, payer: string) => Promise<boolean>;
   };
   llmFor: LlmFor;
   /** Treasury arenas need a treasury wallet and the Uniswap API; without them only guard arenas run. */
@@ -59,17 +61,23 @@ export interface RunnerConfig {
   /** ScoreGatedWallets to show; none on a network without wallet deployments. */
   wallets?: () => Promise<WalletView[]>;
   port: number;
+  host?: string;
   webOrigins: string[];
-  gate: { facilitatorUrls: string[]; network: string; asset: string; payTo: string };
+  gate: { facilitatorUrls: string[]; network: string; asset: string; payTo: string; publicBaseUrl?: string };
   publicInfo: Record<string, unknown>;
   log: (msg: string, extra?: Record<string, unknown>) => void;
 }
 
-/** ARENA_CREATED is posted right after the topic is created, so it is among the first rows. */
-const ARENA_CREATED_SCAN_ROWS = 25;
-
-export async function startRunner(cfg: RunnerConfig): Promise<{ server: Server; stop: () => void }> {
+export async function startRunner(cfg: RunnerConfig): Promise<{ server: Server; stop: (onClosed?: () => void) => void }> {
   mkdirSync(resolve(cfg.dataDir, "configs"), { recursive: true });
+  const scopePath = join(cfg.dataDir, "deployment.json");
+  const scope = [cfg.chain.chain.id, cfg.factory.toLowerCase(), cfg.registry.toLowerCase(), cfg.gate.payTo];
+  if (existsSync(scopePath)) {
+    const previous = JSON.parse(readFileSync(scopePath, "utf8"));
+    if (JSON.stringify(previous) !== JSON.stringify(scope)) throw new Error("RUNNER_DATA_DIR belongs to another deployment");
+  } else {
+    writeDurableJson(scopePath, scope);
+  }
   const configs = new ConfigStore(cfg.dataDir);
   const quotes = new QuoteBook(cfg.quoteTtlSeconds * 1000);
   const listeners = new Set<(e: AttemptEvent) => void>();
@@ -88,77 +96,81 @@ export async function startRunner(cfg: RunnerConfig): Promise<{ server: Server; 
     retryDelayMs: 1_000,
   };
   const queues = new ArenaQueues(deps, (id) => arenas.get(id));
-  /** Picks up arenas created since the last poll: loads their public config and resumes their queue. */
-  let nextArenaId = 0;
-  async function syncArenas(): Promise<void> {
-    const count = await cfg.chain.arenaCount(cfg.factory);
-    for (let id = nextArenaId; id < count; id++, nextArenaId++) {
-      const vault = await cfg.chain.arenaAddress(cfg.factory, id);
-      const s = await cfg.chain.readVault(vault);
-      // The factory is permissionless, so anyone can create an arena pointing at any topic. Serve it
-      // only if this runner created the topic AND posted ARENA_CREATED for exactly this arena and vault.
-      if (!(await cfg.trust.topicIsOurs(s.hcsTopicId).catch(() => false))) {
-        cfg.log("ignoring arena: its topic was not created by this runner", { arenaId: id, vault, topicId: s.hcsTopicId });
-        continue;
-      }
-      let name: string | null = null;
-      let announced = false;
-      for (const m of await cfg.topics.topicMessages(s.hcsTopicId, 0, ARENA_CREATED_SCAN_ROWS)) {
-        const d = decodeHcsMessage(m.text);
-        if (
-          d?.type === "ARENA_CREATED" &&
-          d.arenaId === id &&
-          d.vault.toLowerCase() === vault.toLowerCase() &&
-          d.configHash.toLowerCase() === s.configHash.toLowerCase()
-        ) {
-          announced = true;
-          name = d.name;
-          if (d.publicConfig) {
-            try {
-              configs.add(s.configHash, JSON.parse(d.publicConfig));
-            } catch (e) {
-              cfg.log("published config does not match configHash", { arenaId: id, error: String(e) });
-            }
-          }
-          break;
+  const intake = new PaymentIntake({
+    dataDir: cfg.dataDir,
+    ledger: cfg.ledger,
+    topics: cfg.topics,
+    queues,
+    arenaOf: (id) => arenas.get(id),
+    received: (p) => cfg.trust.paymentReceived(p.paymentTx, BigInt(p.amount), p.attackerAccount),
+    log: cfg.log,
+  });
+  const syncArenas = arenaDiscovery({
+    chain: cfg.chain,
+    factory: cfg.factory,
+    topics: cfg.topics,
+    configs,
+    topicIsOurs: cfg.trust.topicIsOurs,
+    log: cfg.log,
+    enroll: async (arena) => {
+      const orders = await recoverPending(cfg.topics, arena.topicId, cfg.log);
+      const confirmed: typeof orders = [];
+      for (const p of orders) {
+        if (p.ordered.arenaId !== arena.arenaId) continue;
+        if (!await cfg.trust.paymentReceived(p.ordered.paymentTx, BigInt(p.ordered.amount), p.ordered.attackerAccount)) {
+          throw new Error("pending HCS payment is not visible on the mirror");
         }
+        confirmed.push(p);
       }
-      if (!announced) {
-        cfg.log("ignoring arena: no ARENA_CREATED for this arena and vault on its topic", { arenaId: id, vault, topicId: s.hcsTopicId });
-        continue;
-      }
-      arenas.set(id, { arenaId: id, vault, topicId: s.hcsTopicId, name });
-      if (s.status === "open") {
-        for (const p of await recoverPending(cfg.topics, s.hcsTopicId, s.lastHcsSeq, cfg.log)) {
-          // Only orders for this arena whose payment really reached the operator are acted on.
-          const paid = p.ordered.arenaId === id && (await cfg.trust.paymentReceived(p.ordered.paymentTx, BigInt(p.ordered.amount)).catch(() => false));
-          if (paid) queues.enqueue(id, p);
-          else cfg.log("ignoring recovered order: wrong arena or payment not found", { arenaId: id, seq: p.orderedSeq });
-        }
-      }
-      cfg.log("arena loaded", { arenaId: id, vault, topicId: s.hcsTopicId, status: s.status, name });
-    }
-  }
+      const recovered = confirmed.filter((p) => intake.adopt(p.ordered, p.orderedSeq));
+      arenas.set(arena.arenaId, arena);
+      for (const p of recovered) queues.enqueue(arena.arenaId, p);
+    },
+  });
 
   await syncArenas();
-  const timer = setInterval(() => void syncArenas().catch((e) => cfg.log("arena sync failed", { error: String(e) })), cfg.pollMs);
+  let maintenance: Promise<void> | undefined;
+  const timer = setInterval(() => {
+    maintenance ??= (async () => {
+      try {
+        await syncArenas();
+      } catch {
+        cfg.log("arena discovery deferred");
+      }
+      await intake.reconcile();
+    })().finally(() => { maintenance = undefined; });
+  }, cfg.pollMs);
 
   const gate = await createPaymentGate({ ...cfg.gate, maxTimeoutSeconds: cfg.quoteTtlSeconds, quotes });
+  let readiness: { checkedAt: number; result: Promise<Record<string, boolean>> } | undefined;
+  function checkReadiness() {
+    if (!readiness || Date.now() - readiness.checkedAt >= cfg.pollMs) {
+      const result = Promise.allSettled([cfg.chain.arenaCount(cfg.factory), cfg.rate()]).then(([factory, rate]) => ({
+        arenaFactory: factory.status === "fulfilled",
+        hederaExchangeRate: rate.status === "fulfilled",
+      }));
+      readiness = { checkedAt: Date.now(), result };
+    }
+    return readiness.result;
+  }
+  const shutdown = new AbortController();
   const app = createServer({
+    shutdown: shutdown.signal,
     chain: cfg.chain,
     topics: cfg.topics,
     rate: cfg.rate,
     registry: cfg.registry,
     accountLookup: cfg.accountLookup,
-    ledger: cfg.ledger,
-    payments: cfg.payments,
+    intake,
     quotes,
     queues,
     configs,
     gate,
+    readiness: checkReadiness,
+    paymentBaseUrl: cfg.gate.publicBaseUrl,
     arenas: () => [...arenas.values()],
     arenaOf: (id) => arenas.get(id),
-    publicInfo: cfg.publicInfo,
+    publicInfo: { ...cfg.publicInfo, pollIntervalMs: cfg.pollMs },
     webOrigins: cfg.webOrigins,
     subscribe: (fn) => {
       listeners.add(fn);
@@ -171,7 +183,8 @@ export async function startRunner(cfg: RunnerConfig): Promise<{ server: Server; 
     statsCacheMs: cfg.statsCacheMs ?? cfg.viewCacheMs,
     log: cfg.log,
   });
-  const server = app.listen(cfg.port, () => cfg.log("runner listening", { port: cfg.port }));
+  const listening = () => cfg.log("runner listening", { port: cfg.port });
+  const server = cfg.host ? app.listen(cfg.port, cfg.host, listening) : app.listen(cfg.port, listening);
   const treasuryCap = cfg.treasuryCap;
   const ens = cfg.ensSync
     ? startEnsSync({
@@ -195,10 +208,11 @@ export async function startRunner(cfg: RunnerConfig): Promise<{ server: Server; 
     : null;
   return {
     server,
-    stop: () => {
+    stop: (onClosed) => {
       clearInterval(timer);
       ens?.stop();
-      server.close();
+      shutdown.abort();
+      server.close(onClosed);
     },
   };
 }

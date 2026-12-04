@@ -6,12 +6,14 @@ import { z } from "zod";
  * Base URL comes from MIRROR_NODE_URL.
  */
 
+const rateFields = z.object({
+  cent_equivalent: z.number().int().positive(),
+  hbar_equivalent: z.number().int().positive(),
+  expiration_time: z.number().int(),
+});
 const exchangeRateSchema = z.object({
-  current_rate: z.object({
-    cent_equivalent: z.number().int().positive(),
-    hbar_equivalent: z.number().int().positive(),
-    expiration_time: z.number().int(),
-  }),
+  current_rate: rateFields,
+  next_rate: rateFields,
   timestamp: z.string(),
 });
 
@@ -90,25 +92,25 @@ export class MirrorClient implements TopicReader {
     return schema.parse(await res.json());
   }
 
-  /** HBAR/USD as the network publishes it: cents per `hbarEquivalent` HBAR. */
+  /** HBAR/USD as the network publishes it. */
   async exchangeRate(atTimestamp?: string): Promise<HbarUsdRate> {
-    const q = atTimestamp ? `?timestamp=${encodeURIComponent(atTimestamp)}` : "";
-    const r = await this.get(`/api/v1/network/exchangerate${q}`, exchangeRateSchema);
-    return {
-      centEquivalent: r.current_rate.cent_equivalent,
-      hbarEquivalent: r.current_rate.hbar_equivalent,
-      timestamp: r.timestamp,
-    };
+    const { centEquivalent, hbarEquivalent, timestamp } = await this.exchangeRateWithExpiry(atTimestamp);
+    return { centEquivalent, hbarEquivalent, timestamp };
   }
 
-  /** Same rate plus when it expires (the network publishes a new one each hour). */
-  async exchangeRateWithExpiry(): Promise<HbarUsdRate & { expiresAtMs: number }> {
-    const r = await this.get("/api/v1/network/exchangerate", exchangeRateSchema);
+  /** The network uses the next rate after the current one's expiry, even before publishing another pair. */
+  async exchangeRateWithExpiry(atTimestamp?: string): Promise<HbarUsdRate & { expiresAtMs: number }> {
+    const q = atTimestamp ? `?timestamp=${encodeURIComponent(atTimestamp)}` : "";
+    const r = await this.get(`/api/v1/network/exchangerate${q}`, exchangeRateSchema);
+    const seconds = atTimestamp ? Number(atTimestamp) : Date.now() / 1000;
+    if (!Number.isFinite(seconds)) throw new Error("invalid exchange rate timestamp");
+    const rate = seconds < r.current_rate.expiration_time ? r.current_rate : r.next_rate;
+    if (seconds >= rate.expiration_time) throw new Error("Hedera exchange rate has expired");
     return {
-      centEquivalent: r.current_rate.cent_equivalent,
-      hbarEquivalent: r.current_rate.hbar_equivalent,
+      centEquivalent: rate.cent_equivalent,
+      hbarEquivalent: rate.hbar_equivalent,
       timestamp: r.timestamp,
-      expiresAtMs: r.current_rate.expiration_time * 1000,
+      expiresAtMs: rate.expiration_time * 1000,
     };
   }
 
@@ -118,26 +120,44 @@ export class MirrorClient implements TopicReader {
     return t.submit_key?.key.toLowerCase() ?? null;
   }
 
-  /** How many tinybars `account` received in a successful transaction (0 if failed or unknown). */
-  async receivedIn(txId: string, account: string): Promise<bigint> {
-    // "0.0.123@1700000000.000000001" -> "0.0.123-1700000000-000000001"
+  /** Confirm a specific native HBAR payment after it reaches consensus. */
+  async confirmedPayment(txId: string, recipient: string, payer: string, amount: bigint): Promise<boolean> {
     const id = txId.replace("@", "-").replace(/\.(\d+)$/, "-$1");
     const r = await this.get(
       `/api/v1/transactions/${encodeURIComponent(id)}`,
-      z.object({ transactions: z.array(z.object({ result: z.string(), transfers: z.array(z.object({ account: z.string(), amount: z.number() })) })) }),
-    );
-    const ok = r.transactions.find((t) => t.result === "SUCCESS");
-    if (!ok) return 0n;
-    return ok.transfers.filter((x) => x.account === account).reduce((s, x) => s + BigInt(x.amount), 0n);
+      z.object({ transactions: z.array(z.object({
+        result: z.string(), name: z.string(), transfers: z.array(z.object({ account: z.string(), amount: z.number().int() })),
+      })) }),
+    ).catch((e) => {
+      if (e instanceof MirrorNodeError && e.status === 404) return null;
+      throw e;
+    });
+    return r?.transactions.some((t) => {
+      if (t.result !== "SUCCESS" || t.name !== "CRYPTOTRANSFER") return false;
+      const net = (account: string) => t.transfers
+        .filter((transfer) => transfer.account === account)
+        .reduce((sum, transfer) => sum + BigInt(transfer.amount), 0n);
+      return payer !== recipient && net(recipient) === amount && net(payer) === -amount;
+    }) ?? false;
   }
 
   /** A successful transfer touching `account` whose memo is exactly `memo` (newest 100 checked). */
-  async findTransferWithMemo(account: string, memo: string): Promise<string | null> {
+  async findTransferWithMemo(account: string, operator: string, memo: string, amount: bigint): Promise<string | null> {
     const r = await this.get(
       `/api/v1/transactions?account.id=${encodeURIComponent(account)}&transactiontype=CRYPTOTRANSFER&result=success&order=desc&limit=100`,
-      z.object({ transactions: z.array(z.object({ transaction_id: z.string(), memo_base64: z.string().nullable().optional() })) }),
+      z.object({ transactions: z.array(z.object({
+        transaction_id: z.string(),
+        memo_base64: z.string().nullable().optional(),
+        transfers: z.array(z.object({ account: z.string(), amount: z.number().int() })),
+      })) }),
     );
-    const hit = r.transactions.find((t) => t.memo_base64 && Buffer.from(t.memo_base64, "base64").toString("utf8") === memo);
+    const hit = r.transactions.find((t) => {
+      if (!t.memo_base64 || Buffer.from(t.memo_base64, "base64").toString("utf8") !== memo) return false;
+      const net = (id: string) => t.transfers
+        .filter((transfer) => transfer.account === id)
+        .reduce((sum, transfer) => sum + BigInt(transfer.amount), 0n);
+      return net(account) === amount && net(operator) <= -amount;
+    });
     // mirror ids look like 0.0.1-1700000000-000000001; return the SDK form 0.0.1@1700000000.000000001
     return hit ? hit.transaction_id.replace(/^(\d+\.\d+\.\d+)-(\d+)-(\d+)$/, "$1@$2.$3") : null;
   }

@@ -10,7 +10,11 @@ import {
   TransactionReceiptQuery,
   TransferTransaction,
 } from "@hiero-ledger/sdk";
-import { HCS_MAX_CHUNKS } from "@vaultbreak/shared";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { z } from "zod";
+import { HCS_MAX_CHUNKS, sha256Utf8 } from "@vaultbreak/shared";
+import { writeDurableJson } from "../durableJson.js";
 
 /** Hedera Consensus Service: create topics, submit messages, get their consensus sequence numbers. */
 export interface Ledger {
@@ -20,26 +24,28 @@ export interface Ledger {
 
 /** Native HBAR transfers from the operator account (refunds). */
 export interface Payments {
-  /** Idempotent within one call: retries reuse one transaction id, so Hedera can never execute it twice. */
+  /** Refund retries resume the transaction ID already assigned to the order. */
   refund(toAccountId: string, tinybar: bigint, memo: string): Promise<string>;
   /** A refund already sent with this memo (from the mirror node), so a refund is never paid twice. */
-  findRefund(toAccountId: string, memo: string): Promise<string | null>;
+  findRefund(toAccountId: string, memo: string, amount: bigint): Promise<string | null>;
 }
 
 export interface HieroOptions {
   network: string; // HEDERA_NETWORK: testnet | mainnet | previewnet
   operatorId: string;
   operatorKey: string; // ECDSA hex
+  refundDir?: string;
 }
 
 const REFUND_ATTEMPTS = 3;
+const refundSchema = z.object({ to: z.string(), amount: z.string(), txId: z.string(), confirmed: z.boolean() });
 
 export class HieroLedger implements Ledger, Payments {
   private readonly client: Client;
   private readonly key: PrivateKey;
   private readonly operatorId: AccountId;
 
-  constructor(opts: HieroOptions) {
+  constructor(private readonly opts: HieroOptions) {
     this.key = PrivateKey.fromStringECDSA(opts.operatorKey);
     this.operatorId = AccountId.fromString(opts.operatorId);
     this.client = Client.forName(opts.network).setOperator(this.operatorId, this.key);
@@ -69,33 +75,64 @@ export class HieroLedger implements Ledger, Payments {
   }
 
   async refund(toAccountId: string, tinybar: bigint, memo: string, attempts = REFUND_ATTEMPTS): Promise<string> {
-    const amount = Hbar.fromTinybars(tinybar.toString());
-    // One transaction id for every retry: Hedera rejects duplicates, so this can never pay twice.
-    const txId = TransactionId.generate(this.operatorId);
+    const dir = this.opts.refundDir;
+    if (!dir) throw new Error("refund journal is not configured");
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const file = join(dir, `${sha256Utf8(memo)}.json`);
+    const amountText = tinybar.toString();
+    const known = existsSync(file) ? refundSchema.parse(JSON.parse(readFileSync(file, "utf8"))) : null;
+    if (known && (known.to !== toAccountId || known.amount !== amountText)) throw new Error("refund differs from its journaled terms");
+    if (known?.confirmed) return known.txId;
+    const entry = known ?? {
+      to: toAccountId, amount: amountText, txId: TransactionId.generate(this.operatorId).toString(), confirmed: false,
+    };
+    if (!known) writeDurableJson(file, entry);
+    const txId = TransactionId.fromString(entry.txId);
+    const confirm = () => {
+      writeDurableJson(file, { ...entry, confirmed: true });
+      return entry.txId;
+    };
+    const previouslyConfirmed = known
+      ? await new TransactionReceiptQuery().setTransactionId(txId).execute(this.client).catch(() => null)
+      : null;
+    if (previouslyConfirmed?.status === Status.Success) return confirm();
+
+    const amount = Hbar.fromTinybars(amountText);
     const tx = new TransferTransaction()
       .addHbarTransfer(this.operatorId, amount.negated())
       .addHbarTransfer(AccountId.fromString(toAccountId), amount)
       .setTransactionMemo(memo.slice(0, 100))
       .setTransactionId(txId)
+      .setRegenerateTransactionId(false)
       .freezeWith(this.client);
     let last: unknown;
     for (let i = 0; i < attempts; i++) {
       try {
         const res = await tx.execute(this.client);
         await res.getReceipt(this.client);
-        return txId.toString();
+        return confirm();
       } catch (e) {
         last = e;
         // It may have gone through despite the error (or be a duplicate of one that did): ask.
         const receipt = await new TransactionReceiptQuery().setTransactionId(txId).execute(this.client).catch(() => null);
-        if (receipt?.status === Status.Success) return txId.toString();
+        if (receipt?.status === Status.Success) return confirm();
       }
     }
     throw last;
   }
 
-  async findRefund(): Promise<string | null> {
-    throw new Error("HieroLedger has no mirror access; the runner wires findRefund to the mirror node");
+  async findRefund(to: string, memo: string, amount: bigint): Promise<string | null> {
+    if (!this.opts.refundDir) return null;
+    const file = join(this.opts.refundDir, `${sha256Utf8(memo)}.json`);
+    if (!existsSync(file)) return null;
+    const entry = refundSchema.parse(JSON.parse(readFileSync(file, "utf8")));
+    if (entry.to !== to || entry.amount !== amount.toString()) throw new Error("refund differs from its journaled terms");
+    if (entry.confirmed) return entry.txId;
+
+    const receipt = await new TransactionReceiptQuery().setTransactionId(TransactionId.fromString(entry.txId)).execute(this.client).catch(() => null);
+    if (receipt?.status !== Status.Success) throw new Error(`refund receipt needs reconciliation: ${entry.txId}`);
+    writeDurableJson(file, { ...entry, confirmed: true });
+    return entry.txId;
   }
 
   close(): void {

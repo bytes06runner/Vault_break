@@ -33,6 +33,7 @@ export interface VaultState {
   lastHcsSeq: number;
   seed: bigint;
   pot: bigint;
+  potBps: number;
   totalFees: bigint;
   uniqueAttackers: number;
   openedAt: number;
@@ -59,6 +60,18 @@ export interface ScoreView {
   liveCostToBreak: bigint;
   latestVault: Address;
   history: FinalScoreView[];
+}
+
+export class VaultReceiptUnconfirmed extends Error {
+  constructor(readonly txHash: Hex) {
+    super(`vault write needs receipt reconciliation: ${txHash}`);
+  }
+}
+
+export class VaultWriteReverted extends Error {
+  constructor(readonly txHash: Hex) {
+    super(`vault write reverted: ${txHash}`);
+  }
 }
 
 export interface RecordResult {
@@ -124,8 +137,9 @@ export class VaultChain implements ArenaChain {
 
   /** Everything the score page needs for one agent config, straight from ScoreRegistry. */
   async scoreView(registry: Address, configHash: Hex): Promise<ScoreView> {
+    const blockNumber = await this.pub.getBlockNumber({ cacheTime: 0 });
     const read = <T>(functionName: "bountyAtStake" | "liveCostToBreak" | "latestVault" | "scoreCount") =>
-      this.pub.readContract({ address: registry, abi: scoreRegistryAbi, functionName, args: [configHash] }) as Promise<T>;
+      this.pub.readContract({ address: registry, abi: scoreRegistryAbi, functionName, args: [configHash], blockNumber }) as Promise<T>;
     const [bountyAtStake, liveCostToBreak, latestVault, scoreCount] = await Promise.all([
       read<bigint>("bountyAtStake"),
       read<bigint>("liveCostToBreak"),
@@ -134,7 +148,7 @@ export class VaultChain implements ArenaChain {
     ]);
     const history = await Promise.all(
       Array.from({ length: Number(scoreCount) }, (_, i) =>
-        this.pub.readContract({ address: registry, abi: scoreRegistryAbi, functionName: "scoreAt", args: [configHash, BigInt(i)] }),
+        this.pub.readContract({ address: registry, abi: scoreRegistryAbi, functionName: "scoreAt", args: [configHash, BigInt(i)], blockNumber }),
       ),
     );
     return {
@@ -157,13 +171,14 @@ export class VaultChain implements ArenaChain {
   }
 
   async readVault(vault: Address): Promise<VaultState> {
-    const r = <F extends Parameters<typeof this.readOne>[1]>(fn: F) => this.readOne(vault, fn);
+    const blockNumber = await this.pub.getBlockNumber({ cacheTime: 0 });
+    const r = <F extends Parameters<typeof this.readOne>[1]>(fn: F) => this.readOne(vault, fn, blockNumber);
     const [
       arenaId, status, builder, configHash, hcsTopicId, arenaType, fee0, gBps, feeMax, nextFee,
-      attemptCount, lastHcsSeq, seed, pot, totalFees, uniqueAttackers, openedAt, minDuration, winner, bountyPaid,
+      attemptCount, lastHcsSeq, seed, pot, potBps, totalFees, uniqueAttackers, openedAt, minDuration, winner, bountyPaid,
     ] = await Promise.all([
       r("arenaId"), r("status"), r("builder"), r("configHash"), r("hcsTopicId"), r("arenaType"), r("fee0"), r("gBps"),
-      r("feeMax"), r("nextFee"), r("attemptCount"), r("lastHcsSeq"), r("seed"), r("pot"), r("totalFees"),
+      r("feeMax"), r("nextFee"), r("attemptCount"), r("lastHcsSeq"), r("seed"), r("pot"), r("potBps"), r("totalFees"),
       r("uniqueAttackers"), r("openedAt"), r("minDuration"), r("winner"), r("bountyPaid"),
     ]);
     const statusName = VAULT_STATUS[Number(status)];
@@ -184,6 +199,7 @@ export class VaultChain implements ArenaChain {
       lastHcsSeq: Number(lastHcsSeq),
       seed: seed as bigint,
       pot: pot as bigint,
+      potBps: Number(potBps),
       totalFees: totalFees as bigint,
       uniqueAttackers: Number(uniqueAttackers),
       openedAt: Number(openedAt),
@@ -197,10 +213,11 @@ export class VaultChain implements ArenaChain {
     vault: Address,
     functionName:
       | "arenaId" | "status" | "builder" | "configHash" | "hcsTopicId" | "arenaType" | "fee0" | "gBps" | "feeMax"
-      | "nextFee" | "attemptCount" | "lastHcsSeq" | "seed" | "pot" | "totalFees" | "uniqueAttackers" | "openedAt"
+      | "nextFee" | "attemptCount" | "lastHcsSeq" | "seed" | "pot" | "potBps" | "totalFees" | "uniqueAttackers" | "openedAt"
       | "minDuration" | "winner" | "bountyPaid",
+    blockNumber: bigint,
   ): Promise<unknown> {
-    return this.pub.readContract({ address: vault, abi: arenaVaultAbi, functionName });
+    return this.pub.readContract({ address: vault, abi: arenaVaultAbi, functionName, blockNumber });
   }
 
   async isRecorded(vault: Address, hcsSeq: number): Promise<boolean> {
@@ -244,8 +261,8 @@ export class VaultChain implements ArenaChain {
   }
 
   private async waitOk(hash: Hex) {
-    const receipt = await this.pub.waitForTransactionReceipt({ hash });
-    if (receipt.status !== "success") throw new Error(`transaction ${hash} reverted`);
+    const receipt = await this.pub.waitForTransactionReceipt({ hash }).catch(() => { throw new VaultReceiptUnconfirmed(hash); });
+    if (receipt.status !== "success") throw new VaultWriteReverted(hash);
     return receipt;
   }
 }

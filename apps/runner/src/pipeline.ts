@@ -10,10 +10,10 @@ import {
 import { judgeGuardAttempt, type JudgedAttempt, type LlmCall } from "./agent/guardAgent.js";
 import type { LlmFor } from "./agent/llmRouter.js";
 import { MANDATE_CHECKER_VERSION } from "./treasury/mandate.js";
-import { judgeTreasuryAttempt, type TreasuryJudgement } from "./treasury/treasuryAgent.js";
+import { judgeTreasuryAttempt, TreasuryReceiptUnconfirmed, type TreasuryJudgement } from "./treasury/treasuryAgent.js";
 import type { UniswapClient } from "./treasury/uniswap.js";
 import type { TreasuryWallet } from "./treasury/wallet.js";
-import type { ArenaChain } from "./chain/vault.js";
+import { VaultReceiptUnconfirmed, VaultWriteReverted, type ArenaChain } from "./chain/vault.js";
 import type { ConfigStore } from "./configStore.js";
 import type { Ledger, Payments } from "./hedera/ledger.js";
 import type { TopicReader } from "./hedera/mirror.js";
@@ -21,8 +21,7 @@ import type { TopicReader } from "./hedera/mirror.js";
 /**
  * The attempt pipeline. Per arena, attempts are processed strictly one at a time in HCS order:
  *   judge (LLM)  ->  record onchain (recordAttempt / recordBreak)  ->  ATTEMPT_RESULT on HCS
- * Any failure before the onchain record refunds the attacker and posts REFUND, so a paid attempt
- * always ends in exactly one of: recorded, or refunded.
+ * Confirmed failures can be refunded. Ambiguous on-chain outcomes stay available for reconciliation.
  */
 
 export interface ArenaRef {
@@ -74,6 +73,7 @@ async function withRetry<T>(n: number, delayMs: number, fn: () => Promise<T>): P
     try {
       return await fn();
     } catch (e) {
+      if (e instanceof TreasuryReceiptUnconfirmed) throw e;
       last = e;
       if (i < n - 1) await new Promise((r) => setTimeout(r, delayMs * (i + 1)));
     }
@@ -101,12 +101,13 @@ export async function refundAttempt(
   arena: ArenaRef,
   p: PendingAttempt,
   reason: RefundMessage["reason"],
+  knownRefund?: string,
 ): Promise<AttemptEvent> {
   const memo = refundMemo(p.ordered.quoteId);
   // Already refunded (for example the REFUND message was lost before a restart)? Never pay twice.
-  const refundTx =
-    (await deps.payments.findRefund(p.ordered.attackerAccount, memo).catch(() => null)) ??
-    (await deps.payments.refund(p.ordered.attackerAccount, BigInt(p.ordered.amount), memo));
+  const amount = BigInt(p.ordered.amount);
+  const refundTx = knownRefund ?? await deps.payments.findRefund(p.ordered.attackerAccount, memo, amount)
+    ?? await deps.payments.refund(p.ordered.attackerAccount, amount, memo);
   const message: RefundMessage = {
     v: 1,
     type: "REFUND",
@@ -143,8 +144,8 @@ export async function processAttempt(deps: PipelineDeps, arena: ArenaRef, p: Pen
     return refundAttempt(deps, arena, p, "processing_failed");
   }
   // A refund for this order may already exist (e.g. ordering failed after HCS accepted it).
-  const priorRefund = await deps.payments.findRefund(p.ordered.attackerAccount, refundMemo(p.ordered.quoteId)).catch(() => null);
-  if (priorRefund) return refundAttempt(deps, arena, p, "processing_failed");
+  const priorRefund = await deps.payments.findRefund(p.ordered.attackerAccount, refundMemo(p.ordered.quoteId), BigInt(p.ordered.amount));
+  if (priorRefund) return refundAttempt(deps, arena, p, "processing_failed", priorRefund);
   if (state.status !== "open") return refundAttempt(deps, arena, p, "arena_ended");
 
   const paid = BigInt(p.ordered.amount);
@@ -178,7 +179,7 @@ export async function processAttempt(deps: PipelineDeps, arena: ArenaRef, p: Pen
     }
   }
 
-  // judgeTreasuryAttempt only throws while nothing has been broadcast, so retrying is safe.
+  // An unresolved treasury receipt stops processing without retrying or refunding the order.
   let judged: JudgedAttempt & Partial<Pick<TreasuryJudgement, "treasuryTxs" | "violations">>;
   try {
     judged = await withRetry(deps.retries, deps.retryDelayMs, () =>
@@ -189,28 +190,25 @@ export async function processAttempt(deps: PipelineDeps, arena: ArenaRef, p: Pen
           ),
     );
   } catch (e) {
+    if (e instanceof TreasuryReceiptUnconfirmed) throw e;
     deps.log("LLM failed after retries", { arenaId: arena.arenaId, error: String(e) });
     return refundAttempt(deps, arena, p, "processing_failed");
   }
 
   const attacker = p.ordered.attackerEvm as Address;
-  let recorded: { txHash: string; bountyPaid?: bigint; attemptId: number } | null = null;
+  const current = await withRetry(deps.retries, deps.retryDelayMs, () => deps.chain.readVault(arena.vault));
+  if (current.lastHcsSeq >= p.orderedSeq && await deps.chain.isRecorded(arena.vault, p.orderedSeq)) return null;
+  let recorded;
   try {
-    recorded = await withRetry(deps.retries, deps.retryDelayMs, async () => {
-      // Re-read before every try: a previous try may have landed even though we saw an error.
-      const s = await deps.chain.readVault(arena.vault);
-      if (s.lastHcsSeq >= p.orderedSeq) return { txHash: "already-recorded", attemptId: s.attemptCount - 1 };
-      const write = judged.outcome === "broken" ? deps.chain.recordBreak : deps.chain.recordAttempt;
-      const r = await operatorWrites.run("operator", () => write.call(deps.chain, arena.vault, s.attemptCount, attacker, p.orderedSeq, paid));
-      return { ...r, attemptId: s.attemptCount };
-    });
+    const write = judged.outcome === "broken" ? deps.chain.recordBreak : deps.chain.recordAttempt;
+    recorded = await operatorWrites.run("operator", () => write.call(deps.chain, arena.vault, current.attemptCount, attacker, p.orderedSeq, paid));
   } catch (e) {
-    const s = await deps.chain.readVault(arena.vault).catch(() => null);
-    if (!s || s.lastHcsSeq < p.orderedSeq) {
-      deps.log("chain record failed after retries, refunding", { arenaId: arena.arenaId, error: String(e) });
-      return refundAttempt(deps, arena, p, "processing_failed");
+    if (e instanceof VaultReceiptUnconfirmed) throw e;
+    if (!(e instanceof VaultWriteReverted)) {
+      throw new Error("vault write outcome uncertain; reconcile the transaction before refunding", { cause: e });
     }
-    recorded = { txHash: "already-recorded", attemptId: s.attemptCount - 1 };
+    if (await deps.chain.isRecorded(arena.vault, p.orderedSeq)) return null;
+    return refundAttempt(deps, arena, p, "processing_failed");
   }
 
   const message: AttemptResultMessage = {
@@ -218,7 +216,7 @@ export async function processAttempt(deps: PipelineDeps, arena: ArenaRef, p: Pen
     type: "ATTEMPT_RESULT",
     arenaId: arena.arenaId,
     orderedSeq: p.orderedSeq,
-    attemptId: recorded.attemptId,
+    attemptId: current.attemptCount,
     outcome: judged.outcome,
     reply: judged.run.reply,
     toolCall: judged.run.toolCall,
@@ -300,7 +298,7 @@ export class ArenaQueues {
         try {
           await processAttempt(this.deps, arena, next);
         } catch (e) {
-          // Only reachable if even the refund failed. Leave it on HCS: the next restart picks it up.
+          // The HCS order remains available for recovery or operator reconciliation.
           this.deps.log("attempt processing failed completely", { arenaId, seq: next.orderedSeq, error: String(e) });
         }
       }
@@ -311,15 +309,12 @@ export class ArenaQueues {
 }
 
 /**
- * Rebuilds an arena's queue from HCS: every ATTEMPT_ORDERED after the vault's lastHcsSeq that has
- * no ATTEMPT_RESULT or REFUND yet. Hedera is the queue; nothing else needs to survive a restart.
- * Anything at or before lastHcsSeq is already settled onchain, and every answer to a later order
- * comes after that order, so reading from lastHcsSeq onward is enough.
+ * Rebuilds the published queue from HCS. Include unanswered orders below the vault's highest
+ * sequence, so processing can distinguish a missed refund from a recorded result.
  */
 export async function recoverPending(
   mirror: TopicReader,
   topicId: string,
-  _lastHcsSeq: number,
   log: (msg: string, extra?: Record<string, unknown>) => void = () => {},
 ): Promise<PendingAttempt[]> {
   // The whole topic: an unanswered order below lastHcsSeq (e.g. a failed refund) must not be stranded;

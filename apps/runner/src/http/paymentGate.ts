@@ -23,7 +23,7 @@ export interface PaymentGateOptions {
 }
 
 export class ExpressAdapter implements HTTPAdapter {
-  constructor(private readonly req: Request) {}
+  constructor(private readonly req: Request, private readonly publicBaseUrl?: string) {}
   getHeader(name: string) {
     return this.req.get(name);
   }
@@ -34,6 +34,7 @@ export class ExpressAdapter implements HTTPAdapter {
     return this.req.path;
   }
   getUrl() {
+    if (this.publicBaseUrl) return `${this.publicBaseUrl.replace(/\/+$/, "")}${this.req.originalUrl}`;
     return `${this.req.protocol}://${this.req.get("host") ?? ""}${this.req.originalUrl}`;
   }
   getAcceptHeader() {
@@ -53,9 +54,9 @@ export class ExpressAdapter implements HTTPAdapter {
   }
 }
 
-export function requestContext(req: Request): HTTPRequestContext {
+export function requestContext(req: Request, publicBaseUrl?: string): HTTPRequestContext {
   return {
-    adapter: new ExpressAdapter(req),
+    adapter: new ExpressAdapter(req, publicBaseUrl),
     path: req.path,
     method: req.method,
     paymentHeader: req.get("payment-signature") ?? req.get("x-payment"),

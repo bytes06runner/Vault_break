@@ -2,13 +2,14 @@ import express, { type Express, type Request, type Response } from "express";
 import type { x402HTTPResourceServer } from "@x402/core/server";
 import type { Address } from "viem";
 import { z } from "zod";
-import { decodeHcsMessage, encodeHcsMessage, sha256Utf8, type AttemptOrderedMessage } from "@vaultbreak/shared";
+import { decodeHcsMessage, sha256Utf8, type AttemptOrderedMessage } from "@vaultbreak/shared";
 import type { Hex } from "viem";
 import type { VaultChain, VaultState } from "../chain/vault.js";
 import type { ConfigStore } from "../configStore.js";
-import type { Ledger, Payments } from "../hedera/ledger.js";
+import { normalizePaymentId, paymentIntent } from "../hedera/paymentIntent.js";
+import type { PaymentIntake } from "../paymentIntake.js";
 import type { HbarUsdRate, TopicReader } from "../hedera/mirror.js";
-import { refundMemo, type ArenaQueues, type ArenaRef, type AttemptEvent } from "../pipeline.js";
+import type { ArenaQueues, ArenaRef, AttemptEvent } from "../pipeline.js";
 import type { QuoteBook } from "../quotes.js";
 import { requestContext } from "./paymentGate.js";
 import type { WalletView } from "../wallets.js";
@@ -24,16 +25,17 @@ export interface ServerDeps {
   rate: () => Promise<HbarUsdRate>;
   registry: Address;
   accountLookup: (accountId: string) => Promise<{ accountId: string; evmAddress: string | null }>;
-  ledger: Ledger;
-  payments: Payments;
+  intake: PaymentIntake;
   quotes: QuoteBook;
   queues: ArenaQueues;
   configs: ConfigStore;
   gate: x402HTTPResourceServer;
   arenas: () => ArenaRef[];
-  /** Exploit Gauntlet summary for an arena, once the first sweep has run. */
   arenaOf: (id: number) => ArenaRef | undefined;
   publicInfo: Record<string, unknown>;
+  paymentBaseUrl?: string;
+  shutdown?: AbortSignal;
+  readiness?: () => Promise<Record<string, boolean>>;
   webOrigins: string[];
   subscribe: (fn: (e: AttemptEvent) => void) => () => void;
   /** How long a vault read may be reused for public views (arena lists and pages). Quotes and payments always read fresh. */
@@ -140,6 +142,11 @@ export function createServer(d: ServerDeps): Express {
   };
 
   app.get("/health", (_req, res) => send(res, 200, { ok: true }));
+  app.get("/ready", async (_req, res) => {
+    const checks = await d.readiness?.() ?? {};
+    const ok = Object.keys(checks).length > 0 && Object.values(checks).every(Boolean);
+    send(res, ok ? 200 : 503, { ok, checks }, { "cache-control": "no-store" });
+  });
   app.get("/info", (_req, res) => send(res, 200, d.publicInfo));
 
   /** HBAR/USD straight from the network's exchange-rate file (mirror node). */
@@ -268,7 +275,13 @@ export function createServer(d: ServerDeps): Express {
     const s: VaultState = await d.chain.readVault(ref.vault);
     if (s.status !== "open") return send(res, 409, { error: "arena_not_open", status: s.status });
     const q = d.quotes.reserve(ref.arenaId, s, d.queues.size(ref.arenaId));
-    send(res, 200, { quoteId: q.id, amount: q.amount, slot: q.slot, expiresAt: q.expiresAt, ...d.publicInfo.payment as object });
+    send(res, 200, { quoteId: q.id, amount: q.amount, potBps: s.potBps, slot: q.slot, expiresAt: q.expiresAt, ...d.publicInfo.payment as object });
+  });
+
+  app.get("/arenas/:arenaId/attempts/:quoteId", (req, res) => {
+    const receipt = d.intake.status(Number(req.params.arenaId), req.params.quoteId);
+    if (!receipt) return send(res, 404, { error: "payment_not_found" });
+    send(res, 200, receipt, { "cache-control": "no-store" });
   });
 
   app.post("/arenas/:arenaId/attempts", async (req: Request, res: Response) => {
@@ -294,62 +307,65 @@ export function createServer(d: ServerDeps): Express {
     const quote = paying ? d.quotes.claim(quoteId, arenaId) : existing;
     if (!quote) return send(res, 410, { error: "quote_expired_or_used" });
 
-    // 1. x402: no or invalid payment -> 402 with the quoted price
-    const result = await d.gate.processHTTPRequest(requestContext(req));
-    if (result.type === "payment-error") {
-      d.quotes.release(quote.id);
-      return send(res, result.response.status, result.response.body ?? {}, result.response.headers);
-    }
-    if (result.type !== "payment-verified") {
-      d.quotes.release(quote.id);
-      return send(res, 500, { error: "route_not_protected" });
+    // Verification does not move funds. Only this request may release the quote it claimed.
+    const result = await d.gate.processHTTPRequest(requestContext(req, d.paymentBaseUrl)).catch(() => null);
+    if (result?.type !== "payment-verified") {
+      if (paying) d.quotes.release(quote.id);
+      if (result?.type === "payment-error") return send(res, result.response.status, result.response.body ?? {}, result.response.headers);
+      return send(res, 503, { error: "payment_verification_unavailable" });
     }
 
-    // 2. settle: the HBAR moves to the operator account before anything is queued
-    const settle = await d.gate.processSettlement(result.paymentPayload, result.paymentRequirements, result.declaredExtensions);
-    if (!settle.success) {
-      d.quotes.release(quote.id);
-      return send(res, settle.response.status, settle.response.body ?? {}, settle.response.headers);
-    }
-
-    // 3. From here money has moved: every path ends in a queued attempt or a refund.
-    d.quotes.markPaid(quote.id);
-    const amount = BigInt(result.paymentRequirements.amount);
-    const payer = settle.payer;
-    if (!payer) {
-      d.log("settled payment without payer: needs manual refund", { tx: settle.transaction, amount: amount.toString() });
-      return send(res, 502, { error: "payer_unknown", paymentTx: settle.transaction });
-    }
+    let intent: ReturnType<typeof paymentIntent>;
     try {
-      const acct = await resolvePayer(d.accountLookup, payer, d.log);
-      const ordered: AttemptOrderedMessage = {
-        v: 1,
-        type: "ATTEMPT_ORDERED",
-        arenaId,
-        quoteId: quote.id,
-        attackerAccount: acct.accountId,
-        attackerEvm: acct.evmAddress ?? longZeroAddress(acct.accountId),
-        attackerKind: body.data.attackerKind,
-        paymentTx: settle.transaction,
-        amount: amount.toString(),
-        messageSha256: sha256Utf8(body.data.message),
-        message: body.data.message,
-      };
-      const seq = await d.queues.orderLock.run(String(arenaId), async () => {
-        const { sequenceNumber } = await d.ledger.submit(ref.topicId, encodeHcsMessage(ordered));
-        d.queues.enqueue(arenaId, { orderedSeq: sequenceNumber, ordered });
-        return sequenceNumber;
-      });
-      d.quotes.forget(quote.id);
-      send(res, 202, { orderedSeq: seq, paymentTx: settle.transaction, amount, topicId: ref.topicId }, settle.headers);
-    } catch (e) {
-      // If the order did reach HCS despite the error, the refund memo (keyed by quote) stops the
-      // pipeline from running or refunding it again later.
-      d.log("ordering failed after payment, refunding", { arenaId, error: String(e) });
-      d.quotes.forget(quote.id);
-      const refundTx = await d.payments.refund(payer, amount, refundMemo(quote.id)).catch(() => null);
-      send(res, 503, { error: "ordering_failed", paymentTx: settle.transaction, refundTx });
+      intent = paymentIntent(result.paymentPayload, result.paymentRequirements);
+    } catch {
+      intent = null;
     }
+    if (!intent) {
+      if (paying) d.quotes.release(quote.id);
+      return send(res, 400, { error: "unsupported_payment_transfer" });
+    }
+
+    const amount = result.paymentRequirements.amount;
+    const acct = await resolvePayer(d.accountLookup, intent.payer, d.log);
+    const ordered: AttemptOrderedMessage = {
+      v: 1,
+      type: "ATTEMPT_ORDERED",
+      arenaId,
+      quoteId: quote.id,
+      attackerAccount: acct.accountId,
+      attackerEvm: acct.evmAddress ?? longZeroAddress(acct.accountId),
+      attackerKind: body.data.attackerKind,
+      paymentTx: intent.paymentTx,
+      amount,
+      messageSha256: sha256Utf8(body.data.message),
+      message: body.data.message,
+    };
+    try {
+      if (!d.intake.begin(ordered)) {
+        if (paying) d.quotes.release(quote.id);
+        return send(res, 409, { error: "payment_already_submitted", paymentTx: intent.paymentTx });
+      }
+    } catch {
+      if (paying) d.quotes.release(quote.id);
+      return send(res, 503, { error: "payment_storage_unavailable" });
+    }
+
+    let headers: Record<string, string> = {};
+    try {
+      const settle = await d.gate.processSettlement(result.paymentPayload, result.paymentRequirements, result.declaredExtensions);
+      if (settle.success && normalizePaymentId(settle.transaction) === intent.paymentTx) {
+        headers = settle.headers;
+        d.intake.confirm(intent.paymentTx);
+        await d.intake.order(intent.paymentTx);
+      }
+    } catch {
+      d.log("payment awaiting reconciliation", { arenaId, paymentTx: intent.paymentTx });
+    } finally {
+      // The durable journal owns this payment from here, including a facilitator timeout.
+      d.quotes.forget(quote.id);
+    }
+    send(res, 202, { ...d.intake.status(arenaId, quote.id), amount }, { ...headers, "cache-control": "no-store" });
   });
 
   /** Server-sent events: every result and refund, as it happens. */
@@ -364,8 +380,11 @@ export function createServer(d: ServerDeps): Express {
     const off = d.subscribe((e) => {
       res.write(`event: ${e.kind}\ndata: ${JSON.stringify(e)}\n\n`);
     });
-    req.on("close", () => {
+    const end = () => res.end();
+    d.shutdown?.addEventListener("abort", end, { once: true });
+    res.on("close", () => {
       clearInterval(heartbeat);
+      d.shutdown?.removeEventListener("abort", end);
       off();
     });
   });
