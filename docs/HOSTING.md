@@ -18,16 +18,29 @@ caddy run --config ops/Caddyfile --envfile "$VAULTBREAK_CADDY_ENV"
 
 Keep exactly one runner active for an operator and registry. Quotes and queue locks are process-local. Back up the payment journal, refund transaction journal and private configs under `RUNNER_DATA_DIR`. Preserve them across restarts and upgrades of the same deployment. Use a separate directory for a new chain, factory, registry, or operator.
 
+## Managed hosting without a domain
+
+[render.yaml](../render.yaml) provisions a public Next.js service and a private runner in the same Render workspace. The web service gets an HTTPS address from Render and forwards `/runner/*` through its private connection. The runner has its own persistent disk at the configured data directory. The laptop and Cloudflare Tunnel are outside this request path. The Blueprint uses two paid Starter instances and a 1 GB disk. Review the live cost estimate before provisioning. [Blueprint reference](https://render.com/docs/blueprint-spec) · [Persistent disks](https://render.com/docs/disks) · [Pricing](https://render.com/pricing)
+
+1. Connect the GitHub repository in the Render workspace and review the Blueprint. Keep automated deploys off while cutting over. Provide runner settings through the platform's environment UI or authenticated API using the ignored runner scope as the source. The web service receives its public Reown project identifier, the private runner location and the read-only RPC endpoints needed to verify ENS identities. Keep signing and model credentials out of the web service.
+2. Before starting a managed runner with the same keys and registry, stop the current runner. Back up its full data directory, transfer it over a private authenticated connection, and restore it to the managed mount before starting the cutover runner. Use the existing deployment scope marker and reconcile any pending or uncertain payments. A second active writer against the same ledger is unsafe.
+3. Set the exact generated web origin in `WEB_ORIGINS`, `PUBLIC_SITE_URL`, and the Reown domain allowlist. Set `RUNNER_PUBLIC_URL` to that origin plus `/runner`. Set the runner's `RUNNER_URL` to its local listener for its own ENS sync reads. Provision the ENS parent and timing settings and copy the treasury agent and Uniswap settings from the runner scope. After the state restore and reads pass, enable the delegated ENS writer and cap relay with `ENS_AUTO_SYNC=1` and `TREASURY_CAP_RELAY_ENABLED=1`. Keep owner, deployer and builder keys outside the service.
+4. Check the public site, a real arena, `/runner/ready`, `/runner/ready/treasury`, the SSE heartbeat and the wallet origin. Restart the runner once and recheck the journal and allowance. Use a short testnet rehearsal on the final origin before sending the link to judges. Roll back by stopping the managed runner, restoring the latest journal to the previous host, and starting only that runner.
+
+The managed proxy is one source from the private runner's perspective. The Blueprint sets its client quota equal to the arena quota. A direct Caddy deployment can enable per-client limits with `RUNNER_TRUST_LOCAL_PROXY=1` when Caddy is the only path to a loopback runner and controls the forwarded addresses. Never enable it for a publicly bound runner.
+
 ## Release checks
 
 - `GET /runner/health` confirms the HTTP process is responding. `GET /runner/ready` checks factory access and the Hedera exchange rate.
 - `GET /runner/info` identifies the configured Hedera deployment. Open an actual arena from `GET /runner/arenas` and confirm its transcript is readable.
-- If a treasury deployment is configured, check `GET /runner/treasury-guard` separately. The read path needs the treasury chain ID, RPC endpoint, explorer URL and deployment manifest. The public endpoint compares the configured ENS source with the contract at the returned target block. The treasury signer is required for agent execution only.
+- Monitor `GET /runner/ready/treasury` separately when a guard is configured. It checks the RPC read, target block age, and the active allowance when automated renewal is enabled. Check `GET /runner/treasury-guard` for the actual snapshot. Its read path needs the chain ID, RPC endpoint, explorer URL and deployment manifest. The treasury signer is required for agent execution only.
 - `curl --no-buffer "$PUBLIC_SITE_URL/runner/events"` should receive the opening comment immediately and regular heartbeat comments.
 - Complete one small testnet payment from the site's configured origin. Confirm settlement, HCS order and chain verdict. Rehearse the treasury flow separately using [testnet setup](SETUP.md).
 
 ## Reconcile interrupted payments
 
 The runner records the payment transaction ID and terms before settlement. Its maintenance loop checks the Hedera mirror and adopts matching HCS orders after a lost acknowledgment. The quote receipt endpoint exposes a pending reference to the payer. It preserves uncertain HCS writes for operator investigation. Treat `ordering` without a matching HCS record and an unresolved vault or refund transaction as exceptions for reconciliation. Compare the stored IDs, signed transfer results and complete HCS topic before authorizing a correction. The runner reuses a recorded refund transaction ID. An expired unresolved refund requires operator review.
+
+Outstanding quotes are bounded per source, per arena and across the runner. A rejected quote returns HTTP 429 with `Retry-After`. The caller receives no payment request for a rejected reservation, and a quote already being paid retains its slot until the payment path releases it or takes durable ownership.
 
 References: [Next.js self-hosting](https://nextjs.org/docs/app/guides/self-hosting), [Caddy reverse proxy](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy).

@@ -1,0 +1,126 @@
+services:
+  - type: pserv
+    name: vaultbreak-runner
+    runtime: node
+    plan: starter
+    autoDeployTrigger: "off"
+    buildCommand: corepack pnpm install --frozen-lockfile
+    startCommand: corepack pnpm --filter @vaultbreak/runner start
+    disk:
+      name: runner-state
+      mountPath: /var/data/vaultbreak
+      sizeGB: 1
+    envVars:
+      - key: NODE_VERSION
+        value: "24.13.0"
+      - key: PORT
+        value: "8787"
+      - key: RUNNER_PORT
+        value: "8787"
+      - key: RUNNER_HOST
+        value: 0.0.0.0
+      - key: RUNNER_DATA_DIR
+        value: /var/data/vaultbreak
+      - key: RUNNER_TRUST_LOCAL_PROXY
+        value: "0"
+      - key: RUNNER_QUOTE_LIMIT_PER_CLIENT
+        value: "8"
+      - key: RUNNER_QUOTE_LIMIT_PER_ARENA
+        value: "8"
+      - key: RUNNER_QUOTE_LIMIT_TOTAL
+        value: "32"
+      - key: RUNNER_TREASURY_RPC_TIMEOUT_MS
+        value: "8000"
+      - key: RUNNER_TREASURY_MAX_HEAD_AGE_SEC
+        value: "90"
+      - key: RUNNER_POLL_MS
+        value: "15000"
+      - key: RUNNER_VIEW_CACHE_MS
+        value: "5000"
+      - key: RUNNER_STATS_CACHE_MS
+        value: "30000"
+      - key: X402_QUOTE_TTL_SECONDS
+        value: "60"
+      - key: HEDERA_NETWORK
+        value: testnet
+      - key: X402_NETWORK
+        value: hedera:testnet
+      - key: X402_ASSET
+        value: "0.0.0"
+      - key: HEDERA_OPERATOR_ID
+        sync: false
+      - key: HEDERA_OPERATOR_KEY
+        sync: false
+      - key: HEDERA_JSON_RPC_URL
+        sync: false
+      - key: MIRROR_NODE_URL
+        sync: false
+      - key: HASHSCAN_BASE_URL
+        sync: false
+      - key: X402_FACILITATOR_URL
+        sync: false
+      - key: X402_FACILITATOR_FALLBACK_URL
+        sync: false
+      - key: WEB_ORIGINS
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GROQ_API_URL
+        sync: false
+      - key: TREASURY_RPC_URL
+        sync: false
+      - key: TREASURY_CHAIN_ID
+        sync: false
+      - key: TREASURY_EXPLORER_URL
+        sync: false
+      - key: ENS_NETWORK
+        value: sepolia
+      - key: ENS_RPC_URL
+        sync: false
+      - key: ENS_APP_URL
+        sync: false
+      - key: ENS_AUTO_SYNC
+        sync: false
+      - key: TREASURY_CAP_RELAY_ENABLED
+        sync: false
+  - type: web
+    name: vaultbreak-web
+    runtime: node
+    plan: starter
+    autoDeployTrigger: "off"
+    buildCommand: sh ops/render/web.sh build
+    startCommand: sh ops/render/web.sh start
+    healthCheckPath: /runner/ready
+    envVars:
+      - key: NODE_VERSION
+        value: "24.13.0"
+      - key: VAULTBREAK_RUNNER_HOSTPORT
+        fromService:
+          type: pserv
+          name: vaultbreak-runner
+          property: hostport
+      - key: NEXT_PUBLIC_RUNNER_URL
+        value: /runner
+      - key: WEB_RUNNER_PROXY_PATH
+        value: /runner
+      - key: HEDERA_NETWORK
+        value: testnet
+      - key: HEDERA_JSON_RPC_URL
+        fromService:
+          type: pserv
+          name: vaultbreak-runner
+          envVarKey: HEDERA_JSON_RPC_URL
+      - key: MIRROR_NODE_URL
+        fromService:
+          type: pserv
+          name: vaultbreak-runner
+          envVarKey: MIRROR_NODE_URL
+      - key: ENS_NETWORK
+        value: sepolia
+      - key: ENS_RPC_URL
+        fromService:
+          type: pserv
+          name: vaultbreak-runner
+          envVarKey: ENS_RPC_URL
+      - key: NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID
+        sync: false
