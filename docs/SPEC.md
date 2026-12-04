@@ -4,7 +4,7 @@
 
 Vaultbreak measures two different quantities for an exact agent configuration. Cost to Break describes observed testing spend. Bounty at Stake is the amount currently at risk and determines the spending limit. Paid, manually submitted challenges go through Hedera x402. HCS anchors the order and result. ScoreRegistry and ScoreGatedWallet enforce the same-chain limit. ENS and ERC-8004 expose public agent identity and source links.
 
-See the root README for the pre-event disclosure. The interactive arena, settlement, score, identity and treasury interfaces form the imported baseline.
+See the release history in PROGRESS.md for the prototype disclosure. The interactive arena, settlement, score, identity and treasury interfaces form the imported baseline.
 
 ## Event milestone: expiring cross-chain treasury limit
 

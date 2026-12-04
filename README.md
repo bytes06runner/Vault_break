@@ -1,23 +1,58 @@
 # Vaultbreak
 
-Vaultbreak turns the live bounty on an exact AI agent configuration into a spending limit enforced by the agent's wallet. The prototype uses Hedera testnet and Ethereum Sepolia.
+Vaultbreak ties an AI agent's spending limit to the live bounty on its exact configuration. An operator can give an agent a wallet while keeping the spending decision in a smart contract. Change the model, policy, or mandate, and the new configuration gets its own score and allowance.
 
-## ETHGlobal Agentic Markets
+## How it works
 
-Work in this Continuity repository started on **December 4, 2026**. The maintainer reports written confirmation from ETHGlobal organizer Pascal to continue in a new folder and repository and track changes in ordinary commits.
+1. A builder publishes an agent configuration and locks a bounty in a Hedera arena. The vault and its HCS topic bind requests and results to that configuration hash.
+2. A reviewer submits a paid challenge through the web app. Hedera x402 handles the payment, HCS orders the request, and the arena contract records the outcome. The **bounty at stake** sets the current allowance. **Cost to break** records observed challenge spend.
+3. On Hedera, `ScoreGatedWallet` reads the live registry directly. On Ethereum Sepolia, an authorized publisher reads Hedera at a specific block and puts an expiring USD allowance in the agent's ENS record.
+4. `CappedTreasury` checks the ENS record and the current spending window on each swap through Uniswap. It rejects unusable records, expired allowances, and swaps above the remaining cap. Renewal preserves consumption in the current window.
 
-**Pre-event prototype.** Hedera arena contracts, the x402 payment flow, HCS evidence, ScoreGatedWallet, the original Sepolia treasury guard, ENS records, ERC-8004 identity, and the existing frontend.
+## System design
 
-**New during Agentic Markets.** A pinned Hedera observation becomes an expiring allowance in ENS. The updated treasury checks the exact configuration and allowance expiry on every swap through Uniswap. When the relay stops, the treasury rejects swaps at expiry even while the previous positive value remains written. Renewal preserves spending already charged in the window. The original treasury panel now displays expiry and the source block.
+```mermaid
+flowchart LR
+    UI[Next.js web app] --> Runner[Vaultbreak runner]
+    Runner --> Pay[Hedera x402 facilitator]
+    Runner --> HCS[Hedera Consensus Service]
+    Runner --> Vault[ArenaVault]
+    Vault --> Score[ScoreRegistry]
+    Wallet[ScoreGatedWallet] --> Score
+    Score --> Relay[Allowance publisher]
+    Relay --> ENS[ENSv2 Permissioned Resolver]
+    Treasury[CappedTreasury on Sepolia] --> ENS
+    Treasury --> Router[Uniswap Universal Router]
+    Treasury --> Feed[Chainlink ETH/USD feed]
+```
 
-## Verify the integration
+The cross-chain allowance relies on the authorized publisher and ENS resolver owner. Its expiry bounds how long a stale allowance stays effective during an outage. The contract applies a per-window allowance, and its owner retains administrative and withdrawal authority. The bound configuration and published source block let an operator compare the treasury's decision with Hedera state.
 
-- [Hedera source and ENS publisher](apps/runner/src/ens/capRelay.ts)
-- [On-chain Uniswap guard](packages/contracts/src/CappedTreasury.sol) and [Trading API client](apps/runner/src/treasury/uniswap.ts)
-- [Local end-to-end test](apps/runner/test/pipeline.anvil.test.ts) and [active](docs/proof/treasury-active.png) / [expired](docs/proof/treasury-expired.png) UI screenshots
-- [Test results and testnet evidence status](PROGRESS.md)
+## Treasury interface
+
+| Active allowance | Expired allowance |
+| --- | --- |
+| ![Desktop treasury panel showing a $4 active allowance](docs/proof/treasury-active.png) | ![Mobile treasury panel showing the wallet locked after expiry](docs/proof/treasury-expired.png) |
+
+The screenshots use contract state from the local Anvil integration test. The same test publishes the record through the runner, executes a swap, confirms refusal at expiry, and renews the remaining budget.
+
+## Run and verify
+
+Use Node 24, pnpm, and Foundry from the repository root.
+
+```bash
+pnpm install --frozen-lockfile
+pnpm test
+pnpm typecheck
+pnpm check:hardcode
+```
+
+- [Testnet setup and rehearsal](docs/SETUP.md)
+- [Protocol specification and wire format](docs/SPEC.md)
+- [Hedera allowance publisher](apps/runner/src/ens/capRelay.ts)
+- [Treasury contract](packages/contracts/src/CappedTreasury.sol) and [Uniswap Trading API integration](apps/runner/src/treasury/uniswap.ts)
+- [End-to-end allowance test](apps/runner/test/pipeline.anvil.test.ts)
+- [Deployment evidence and current status](PROGRESS.md)
 - [Uniswap developer feedback](FEEDBACK.md)
 
-## Run the workspace
-
-Use Node 24, pnpm and Foundry. Install with `pnpm install --frozen-lockfile` and run `pnpm test`, `pnpm typecheck`, and `pnpm check:hardcode`. See the [handoff](docs/HANDOFF.md) for the current state and [testnet setup](docs/SETUP.md) for the rehearsal.
+See the [release history](PROGRESS.md#continuity-release-history) for the prototype and subsequent changes.
