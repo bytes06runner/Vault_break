@@ -44,7 +44,7 @@ The screenshots show the live Sepolia contract reading the same ENS record. At e
 
 ## Continuity release
 
-- **Pre-event prototype.** Hedera arenas, paid x402 challenges, HCS evidence, ScoreGatedWallet, ENS and ERC-8004 identity, the initial Sepolia treasury guard, and the web interface. [Baseline import](https://github.com/bytes06runner/Vault_break/commit/a60e5131683d857390a227a001e26512b03b2989)
+- **Pre-event prototype.** Hedera arenas, paid x402 challenges, HCS evidence, ScoreGatedWallet, ENS and ERC-8004 identity, the initial Sepolia treasury guard, and the web interface. [November 22 Hedera deployment](https://hashscan.io/testnet/transaction/0x8464bb60483753d9c8ef83aadb09c2f8328f05d4a5e18e9642dbf33028ab3d47) · [Baseline import](https://github.com/bytes06runner/Vault_break/commit/a60e5131683d857390a227a001e26512b03b2989)
 - **Built during Agentic Markets.** The expiring cross-chain allowance, pinned Hedera provenance, delegated ENS publication, Sepolia swap enforcement with spending preserved across renewal, and treasury freshness in the existing UI. The release deployed and exercised the full path on testnet. [In-event changes](https://github.com/bytes06runner/Vault_break/compare/a60e5131683d857390a227a001e26512b03b2989...d2dd173c027b0108e6c37bc20867a3938b398ccf) · [Testnet demo and receipts](docs/DEMO.md)
 
 ## Run and verify
@@ -69,5 +69,7 @@ pnpm check:hardcode
 - [Uniswap developer feedback](FEEDBACK.md)
 
 See the [technical release history](PROGRESS.md#continuity-release-history) and [AI-assisted development notes](docs/BUILD_NOTES.md).
+
+See [the product review](docs/PRODUCT_REVIEW.md) for related projects, sponsor fit, and the roadmap.
 
 Vaultbreak is released under the [MIT License](LICENSE).

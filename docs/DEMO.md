@@ -6,6 +6,8 @@ Vaultbreak uses the amount at stake on an exact AI agent configuration to limit 
 
 The amounts below are from the December 4, 2026 rehearsal. The [live treasury](https://steed-unwieldy-carded.ngrok-free.dev/arenas/1) reads the current state, so today's bounty, exchange rate, and spending window can yield different values.
 
+The treasury's **Allowance evidence** panel shows the three live reads a judge can inspect without connecting a wallet. Start with the Hedera observation and the recorded-review count, open the ENS record for its expiry, then follow the target block and configuration from the treasury snapshot. The Hedera block is the publisher's attestation. The treasury verifies record binding and expiry. [Live evidence screenshot](proof/treasury-allowance-evidence.png)
+
 | Stage | What to verify | Public evidence |
 | --- | --- | --- |
 | Hedera review | A 1 HBAR x402 payment was settled. HCS order 3 was followed by a refusal, also recorded by the arena contract. | [Guarded arena](https://steed-unwieldy-carded.ngrok-free.dev/arenas/0) · [Payment](https://hashscan.io/testnet/transaction/0.0.7162784@1796403543.929706430) · [HCS topic](https://hashscan.io/testnet/topic/0.0.11731625) · [Verdict](https://hashscan.io/testnet/transaction/0xff6b75562a812b1e1e0be88af059a49eea374b9998d19fac66ed3f44161a3e43) |
@@ -17,6 +19,7 @@ The amounts below are from the December 4, 2026 rehearsal. The [live treasury](h
 ## Design questions
 
 - **What actually sets the limit?** Bounty at Stake is the live amount at risk and drives the cap. Cost to Break measures observed paid challenge spend. When a configuration changes, a different hash prevents the old allowance from applying.
+- **Which arena received the example payment?** The 1 HBAR review was in Guarded. The Sepolia cap follows Capped Treasurer's bounty. Its arena can have a positive amount at stake before receiving paid reviews.
 - **What can the operator verify?** Read the arena and published Hedera block, compare the bound configuration hash, and inspect the Sepolia receipts. The expiry check and spend accounting take place in the guard contract during the swap.
 - **Who can publish an allowance?** An authorized writer attests to Hedera state through an ENS resolver. The design trusts the publisher and resolver owner to report the correct Hedera snapshot. Sepolia independently enforces the record's freshness and the contract's configured maximum age. Treasury owners retain administrative control.
 - **What happens during an outage?** A valid record remains effective until expiry. Once it expires, the treasury rejects new swaps. A fresh record restores only the unspent allowance for the current window.

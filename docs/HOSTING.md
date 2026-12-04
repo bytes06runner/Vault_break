@@ -22,6 +22,7 @@ Keep exactly one runner active for an operator and registry. Quotes and queue lo
 
 - `GET /runner/health` confirms the HTTP process is responding. `GET /runner/ready` checks factory access and the Hedera exchange rate.
 - `GET /runner/info` identifies the configured Hedera deployment. Open an actual arena from `GET /runner/arenas` and confirm its transcript is readable.
+- If a treasury deployment is configured, check `GET /runner/treasury-guard` separately. The read path needs the treasury chain ID, RPC endpoint, explorer URL and deployment manifest. The public endpoint compares the configured ENS source with the contract at the returned target block. The treasury signer is required for agent execution only.
 - `curl --no-buffer "$PUBLIC_SITE_URL/runner/events"` should receive the opening comment immediately and regular heartbeat comments.
 - Complete one small testnet payment from the site's configured origin. Confirm settlement, HCS order and chain verdict. Rehearse the treasury flow separately using [testnet setup](SETUP.md).
 

@@ -58,3 +58,5 @@ The public testnet preview connects to the self-hosted web app and runner throug
 
 - Rechecked the public preview and both testnet arenas. Independently read the Hedera payment, HCS refusal, and five Sepolia transaction receipts. All 227 local tests, TypeScript checks, and the hardcoded-value check passed.
 - Published the [judge-facing rehearsal](docs/DEMO.md), [AI development and attribution notes](docs/BUILD_NOTES.md), sponsor code links, and the [MIT license](LICENSE). Prepared a 1080p demo edit and narration script locally. The human voiceover and dashboard submissions are pending.
+- Added the configuration-bound allowance evidence to the public treasury view and captured a [live screenshot](docs/proof/treasury-allowance-evidence.png). Browser checks verified desktop and mobile layout, reported chain blocks, refresh failure, expired live metadata and a configuration mismatch. The full suite, type checking, hardcoded-value check and production web build passed.
+- Completed a [product and sponsor review](docs/PRODUCT_REVIEW.md) with close precedents, confirmed Continuity prize targets and the production roadmap.

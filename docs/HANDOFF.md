@@ -1,4 +1,4 @@
-# Vaultbreak handoff · December 4, 2026
+# Vaultbreak handoff · December 5, 2026
 
 Work in `Desktop/ETHGLOBAL_ASYNC` on `main` at [bytes06runner/Vault_break](https://github.com/bytes06runner/Vault_break). Start with [the spec](SPEC.md), [the testnet runbook](SETUP.md), and [progress](../PROGRESS.md). The old folder holds the pre-event prototype and its deployments.
 
@@ -7,6 +7,7 @@ Work in `Desktop/ETHGLOBAL_ASYNC` on `main` at [bytes06runner/Vault_break](https
 - [Cap relay](../apps/runner/src/ens/capRelay.ts) reads a pinned Hedera block and confirms the vault, builder, enrolled configuration, and open bounty before calculating USD cents. The ENS writer posts one versioned record. The shorter lifetime of the guard policy and Hedera rate sets expiry.
 - [CappedTreasury](../packages/contracts/src/CappedTreasury.sol) checks that record on every native-ETH swap. It starts locked, binds a canonical configuration once, and refuses missing, unusable and expired allowances. Renewing the record leaves spending in the current window intact.
 - [GuardPanel](../apps/web/src/components/GuardPanel.tsx) shows the effective limit, lease status, time and Hedera block in the existing treasury panel. [Desktop active](proof/treasury-active.png) and [mobile expired](proof/treasury-expired.png) show the actual local guard state.
+- The public evidence panel also shows the reported Hedera observation, recorded reviews for the arena, ENS expiry, and the Sepolia block and bound configuration. The runner reads the guard without a treasury signer and validates its configured source at that same block. The browser hides spending amounts when the read fails, ages past expiry, or belongs to a different configuration. [Live screenshot](proof/treasury-allowance-evidence.png)
 - The provenance tuple and confirmed ENS transaction hash appear in the runner log entry `ENS treasury allowance updated`. The packed text schema lives in [the spec](SPEC.md).
 
 ## Resume the live testnet services
@@ -27,6 +28,6 @@ Start with the [production host instructions](HOSTING.md) to move the web app an
 - The Anvil integration test runs the actual ScoreRegistry, vault and CappedTreasury. It supplies local resolver, price and router fixtures. It exercises the production publisher, ABI and guard read path, including a reverted transaction and a successful retry after renewal.
 - The publisher and resolver owner are trusted to attest a correct Hedera snapshot. ENS writer permissions apply to the approved key across all names on that resolver. The owner can change administrative settings and withdraw treasury funds. Keep treasury signer, owner and writer keys isolated operationally.
 - The guard enforces a per-window USD cap. A stale positive cap can remain effective only until expiry. The contract's legacy output floor uses the quote supplied to the transaction, while the cap is independently oracle-priced.
-- [DEMO.md](DEMO.md) is the judge-facing proof index. [BUILD_NOTES.md](BUILD_NOTES.md) records AI attribution and the sanitized implementation briefs. Add a human narration track to the demo edit before uploading through the ETHGlobal dashboard. Uniswap Continuity also requires the developer feedback form. Confirm eligibility before selecting ENS or Finalist judging.
+- [DEMO.md](DEMO.md) is the judge-facing proof index. [BUILD_NOTES.md](BUILD_NOTES.md) records AI attribution and the sanitized implementation briefs. [PRODUCT_REVIEW.md](PRODUCT_REVIEW.md) covers sponsor fit, prior art, and the roadmap. Add a human narration track to the demo edit before uploading through the ETHGlobal dashboard. Uniswap Continuity also requires the developer feedback form. Confirm eligibility before selecting ENS or Finalist judging.
 
 Start verification with `pnpm test`, `pnpm typecheck` and `pnpm check:hardcode`. The quickest integrated rehearsal is `pnpm --filter @vaultbreak/runner exec vitest run test/pipeline.anvil.test.ts -t 'publishes, expires'` after compiling the contracts.
