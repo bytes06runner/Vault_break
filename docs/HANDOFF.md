@@ -9,9 +9,11 @@ Work in `Desktop/ETHGLOBAL_ASYNC` on `main` at [bytes06runner/Vault_break](https
 - [GuardPanel](../apps/web/src/components/GuardPanel.tsx) shows the effective limit, lease status, time and Hedera block in the existing treasury panel. [Desktop active](proof/treasury-active.png) and [mobile expired](proof/treasury-expired.png) show the actual local guard state.
 - The provenance tuple and confirmed ENS transaction hash appear in the runner log entry `ENS treasury allowance updated`. The packed text schema lives in [the spec](SPEC.md).
 
-## First task for the next session
+## Resume the live testnet services
 
-Run the testnet rehearsal in [Setup](SETUP.md#rehearse-the-expiring-treasury-allowance). The Hedera deployment and payment rehearsal are live, with receipts in PROGRESS.md. The local checkout has authorized Hedera testnet credentials and a generated Sepolia key set. After Sepolia funding, deploy the guard, bind and enroll its configuration, and capture the confirmed ENS write, a real Uniswap swap using `treasury-rebalance`, the expired refusal, and a smaller swap after renewal. Put links and the result in [progress](../PROGRESS.md). The existing non-upgradeable guard predates the expiry feature and needs a new deployment for this demo.
+The Hedera arenas, ScoreGatedWallet, ERC-8004 identities, ENSv2 resolver and Sepolia treasury are deployed. The live rehearsal confirmed an accepted Uniswap swap, a refusal at expiry, and a successful swap after renewal with previous spending preserved. Their public receipts are in [PROGRESS.md](../PROGRESS.md). The [public preview](https://steed-unwieldy-carded.ngrok-free.dev) runs from the developer Mac. The project root contains the ignored administration `.env`. The running public service loads its own ignored `ops/.env.runner`; the service has separate credentials from the builder and treasury owner.
+
+Start with the [production host instructions](HOSTING.md) to move the web app and runner to an always-on server. Preserve the runner data directory for this deployment. To rehearse on the existing testnet deployment again, follow [Setup](SETUP.md#rehearse-the-expiring-treasury-allowance). Check whether the guard and arena still have enough testnet balance first.
 
 ## Hosting and reliability
 
@@ -25,6 +27,6 @@ Run the testnet rehearsal in [Setup](SETUP.md#rehearse-the-expiring-treasury-all
 - The Anvil integration test runs the actual ScoreRegistry, vault and CappedTreasury. It supplies local resolver, price and router fixtures. It exercises the production publisher, ABI and guard read path, including a reverted transaction and a successful retry after renewal.
 - The publisher and resolver owner are trusted to attest a correct Hedera snapshot. ENS writer permissions apply to the approved key across all names on that resolver. The owner can change administrative settings and withdraw treasury funds. Keep treasury signer, owner and writer keys isolated operationally.
 - The guard enforces a per-window USD cap. A stale positive cap can remain effective only until expiry. The contract's legacy output floor uses the quote supplied to the transaction, while the cap is independently oracle-priced.
-- The remaining submission work is the testnet proof and the short demo video. Uniswap Continuity also requires the developer feedback form. Ask the organizer to confirm ENS and Finalist eligibility beyond the explicitly named Continuity prizes.
+- The remaining submission work is the short demo video and any required form submissions. Uniswap Continuity also requires the developer feedback form. Ask the organizer to confirm ENS and Finalist eligibility beyond the explicitly named Continuity prizes.
 
 Start verification with `pnpm test`, `pnpm typecheck` and `pnpm check:hardcode`. The quickest integrated rehearsal is `pnpm --filter @vaultbreak/runner exec vitest run test/pipeline.anvil.test.ts -t 'publishes, expires'` after compiling the contracts.

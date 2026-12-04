@@ -38,9 +38,9 @@ A live 1 HBAR x402 payment produced HCS order 3 and an on-chain verdict in [the 
 
 | Active allowance | Expired allowance |
 | --- | --- |
-| ![Desktop treasury panel showing a $4 active allowance](docs/proof/treasury-active.png) | ![Mobile treasury panel showing the wallet locked after expiry](docs/proof/treasury-expired.png) |
+| ![Sepolia treasury with an active $1.18 allowance](docs/proof/sepolia-treasury-active.png) | ![Same Sepolia treasury locked at expiry](docs/proof/sepolia-treasury-expired.png) |
 
-The screenshots use contract state from the local Anvil integration test. The same test publishes the record through the runner, executes a swap, confirms refusal at expiry, and renews the remaining budget.
+The screenshots show the live Sepolia contract reading the same ENS record. At expiry the effective allowance dropped to zero while the treasury held its assets and retained the 24 cents already charged. See the [Capped Treasurer arena](https://steed-unwieldy-carded.ngrok-free.dev/arenas/1) and [testnet receipts](PROGRESS.md#live-treasury-allowance-rehearsal).
 
 ## Run and verify
 

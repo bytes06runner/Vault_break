@@ -15,7 +15,7 @@ The original prototype included the Hedera arenas, x402 settlement, HCS evidence
 - The Anvil suite exercised the complete local path. The initial $4.00 allowance permitted a $2.00 swap. At expiry, the effective allowance dropped to zero and an identical swap reverted. Renewing restored only the unspent $2.00, which the last swap consumed.
 - Proof of the local UI states: [active on desktop](docs/proof/treasury-active.png) and [expired on mobile](docs/proof/treasury-expired.png).
 - Local verification passed 218 tests. Type checking, hardcoded-value checks, and the web production build passed. Three credential-free live tests also passed against Hedera testnet services. The public relay answered a block-pinned registry read at block 43926574.
-- No new testnet money moved in this checkout. The pending evidence is the Sepolia guard deployment, Hedera arena creation and ENS publication, plus the Uniswap swap, expiry refusal and recovery transactions. The [rehearsal](docs/SETUP.md#rehearse-the-expiring-treasury-allowance) starts once authorized testnet credentials are configured.
+- The initial implementation and verification used local contracts. The later testnet deployment and [live rehearsal](#live-treasury-allowance-rehearsal) are documented below.
 
 ### Live Hedera testnet · December 4, 2026
 
@@ -34,7 +34,7 @@ The original prototype included the Hedera arenas, x402 settlement, HCS evidence
 
 Release verification passed 227 local tests, five live Hedera and facilitator checks, a public Uniswap Sepolia quote, TypeScript, and the production web build. The Uniswap quote returned a CLASSIC route. It did not move funds.
 
-The public testnet preview connects to the self-hosted web app and runner through Caddy. The paid rehearsal exercised a real facilitator, HCS and on-chain outcome. Sepolia ENS registration, guard deployment and Uniswap rehearsal are pending faucet funding.
+The public testnet preview connects to the self-hosted web app and runner through Caddy. The paid rehearsal exercised a real facilitator, HCS and on-chain outcome. The Sepolia setup and guarded swap evidence follow below.
 
 ### Additional wallet and Sepolia setup receipts
 
@@ -44,3 +44,12 @@ The public testnet preview connects to the self-hosted web app and runner throug
 - Registered [vaultbreak-async.eth](https://sepolia.etherscan.io/tx/0x54a825e34b6d7d917ddb08d8dbf27a670965f6f500a6ae875286be5d7618bd75) on Sepolia. Confirmed the [allowance key grant](https://sepolia.etherscan.io/tx/0x0a9cc5bf573f6eb1ca1a9a7992a240b52918d6c67a68e083cd6fa0cbf55185ef) to the separate ENS publisher.
 - Sepolia treasury: [guard deployment](https://sepolia.etherscan.io/tx/0xdbb30e79950c206c16a8e5f74809b7340afa7cad62ecc92bdab138c8f14807af), [configuration binding](https://sepolia.etherscan.io/tx/0x2361c87534d25196c96b3f8f36edbd876e9b35ea58839f285a1b3e88df82fc86), and [0.002 ETH funding](https://sepolia.etherscan.io/tx/0xbf37313bc897d001e3c9eb1f34a688fa946d916b1e2f2c5d7bf415a9d95ae41e).
 - Capped Treasurer: [25 HBAR Hedera arena](https://hashscan.io/testnet/transaction/0xbaef61841e8ef00653d0254d2014a81d5a7afbc72ca9a3c351423e993d3ec88d), [HCS topic](https://hashscan.io/testnet/topic/0.0.11731887), and [ERC-8004 agent 258](https://hashscan.io/testnet/transaction/0xd9cb6e4a39918d6d10d751741814832513d1746829bf98837ae1a7d10f5071e8) with [registration file](https://hashscan.io/testnet/transaction/0x539875b51f4d63c0349c65e7d1d685c2479cfd01ebefa5ccb58bbaa6bcbd5d17). [Agent 257 update](https://hashscan.io/testnet/transaction/0xf72de2dbd9b985a802d3f133fb836907f6bb328faeccb7b53062ff0c90ae48f1) added its ENS name.
+- Published ENS identity and arena records via the [owner batch](https://sepolia.etherscan.io/tx/0x518bb1b5ae0fe65f8c327fcde2a30cd37c5cf2947d6d86bfee031317f4033331) and [writer batch](https://sepolia.etherscan.io/tx/0xea6a0852b90b43583ca3c5b781d568c16c15fb3c4368ccd18eccbcecad512efc). SDK verification rehashed both public configs and resolved the ERC-8004 links in both directions.
+
+### Live treasury allowance rehearsal
+
+- [First allowance](https://sepolia.etherscan.io/tx/0xac18135fded1b7f8f1ff532277d4e419669f3b847a4c7a88e427f47323569adf): 118 cents from Hedera block 43928510. The testnet guard uses a 180-second maximum assertion age.
+- [Accepted Uniswap swap](https://sepolia.etherscan.io/tx/0xc62343249f711b58a46ce2455e0590a8cec26ed3efb3bfb32365137720e67ce5): 0.00015 test ETH swapped for 7.061732 test USDC. The guard charged 24 cents at its ETH/USD oracle price, leaving 94 cents under the current cap.
+- [Expired allowance refusal](https://sepolia.etherscan.io/tx/0x3fa42c1eac7758c26d5b1bdd078c3e5aaec8ca40021fdef56a557d01f4d20fcf): after pausing the writer, Sepolia showed status 4 and zero effective allowance. The same trade size reverted. The guard still reported 24 cents charged and Hedera block 43928510.
+- [Renewed allowance](https://sepolia.etherscan.io/tx/0x1818aafe40093f1d2d900dc58834113c58b1252cdf92cc9c5a99291aa6921c80): Hedera block 43928623 restored the effective 118-cent limit, with 94 cents still available after the first charge. The [next Uniswap swap](https://sepolia.etherscan.io/tx/0xbaacf0826b13dcb79c43ddd561081afc61ca55d11bd9c08baabffaa59ac006eb) succeeded. The expiry refusal was decoded as `CapInactive(4)` by a historical read of the same transaction.
+- Live screenshots: [allowance active](docs/proof/sepolia-treasury-active.png) and [same record expired](docs/proof/sepolia-treasury-expired.png). The independent reviewer confirmed the public API and Sepolia contract agreed on expiry, and the public event stream delivered its heartbeat through Caddy and the tunnel.
