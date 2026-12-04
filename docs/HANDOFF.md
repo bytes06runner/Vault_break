@@ -11,7 +11,13 @@ Work in `Desktop/ETHGLOBAL_ASYNC` on `main` at [bytes06runner/Vault_break](https
 
 ## First task for the next session
 
-Run the testnet rehearsal in [Setup](SETUP.md#rehearse-the-expiring-treasury-allowance). The new checkout has no funded credentials or deployment manifests. Have the maintainer configure authorized Hedera testnet and Sepolia accounts locally. Then deploy the replacement guard, bind and enroll its configuration, and capture the confirmed ENS write, a real Uniswap swap using `treasury-rebalance`, the expired refusal, and a smaller swap after renewal. Put links and the result in [progress](../PROGRESS.md). The existing non-upgradeable guard predates the expiry feature and needs a new deployment for this demo.
+Run the testnet rehearsal in [Setup](SETUP.md#rehearse-the-expiring-treasury-allowance). The Hedera deployment and payment rehearsal are live, with receipts in PROGRESS.md. The local checkout has authorized Hedera testnet credentials and a generated Sepolia key set. After Sepolia funding, deploy the guard, bind and enroll its configuration, and capture the confirmed ENS write, a real Uniswap swap using `treasury-rebalance`, the expired refusal, and a smaller swap after renewal. Put links and the result in [progress](../PROGRESS.md). The existing non-upgradeable guard predates the expiry feature and needs a new deployment for this demo.
+
+## Hosting and reliability
+
+- [HOSTING.md](HOSTING.md) has the self-hosted layout, service settings and verification checklist. The public preview uses the developer Mac and the allowlisted tunnel domain.
+- Arena discovery retries missing HCS announcements and keeps polls serialized. The payment journal records the signed transfer identity before settlement. The runner can reconcile a confirmed payment or HCS order when acknowledgments are lost. Unresolved HCS submissions and vault writes require operator review.
+- The public runner uses only a delegated ENS writer. The builder publishes the owner-controlled identity records manually after registering or changing an arena.
 
 ## Review notes
 

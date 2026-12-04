@@ -1,0 +1,14 @@
+{
+  "address": "0x2C720785729E33E421026c5816C1Db066EF56709",
+  "agent": "0x6400D91F513F015b17559033e7625A73a7843E0e",
+  "blockNumber": 43928014,
+  "capBps": 10000,
+  "chainId": 296,
+  "configHash": "0x7443795052bbf6a25192ed35832c311f54f2ce57b5164baaf94f4684e0883b4b",
+  "name": "guarded-ops",
+  "network": "hedera-testnet",
+  "owner": "0xAcdB23241193ce0e1B38C3A45c3E30bc06b330D3",
+  "registry": "0xD1667826F02B0914ae328C58b6ECee70a7f30Fd6",
+  "trustedBuilder": "0xAcdB23241193ce0e1B38C3A45c3E30bc06b330D3",
+  "windowSec": 86400
+}

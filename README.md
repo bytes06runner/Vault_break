@@ -28,6 +28,12 @@ flowchart LR
 
 The cross-chain allowance relies on the authorized publisher and ENS resolver owner. Its expiry bounds how long a stale allowance stays effective during an outage. The contract applies a per-window allowance, and its owner retains administrative and withdrawal authority. The bound configuration and published source block let an operator compare the treasury's decision with Hedera state.
 
+## Live Hedera arena
+
+![Guarded arena on Hedera testnet showing its public verdict and transcript](docs/proof/hedera-live-arena.png)
+
+A live 1 HBAR x402 payment produced HCS order 3 and an on-chain verdict in [the Guarded arena](https://steed-unwieldy-carded.ngrok-free.dev/arenas/0).
+
 ## Treasury interface
 
 | Active allowance | Expired allowance |
@@ -47,6 +53,8 @@ pnpm typecheck
 pnpm check:hardcode
 ```
 
+- [Public testnet preview](https://steed-unwieldy-carded.ngrok-free.dev) · served from the development host
+- [Self-hosting and operations](docs/HOSTING.md)
 - [Testnet setup and rehearsal](docs/SETUP.md)
 - [Protocol specification and wire format](docs/SPEC.md)
 - [Hedera allowance publisher](apps/runner/src/ens/capRelay.ts)

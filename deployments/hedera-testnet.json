@@ -1,0 +1,13 @@
+{
+  "blockNumber": 43927917,
+  "chainId": 296,
+  "contracts": {
+    "ArenaFactory": "0x2CF898BaC7926B6624332afFABA98007e4574422",
+    "ArenaVaultImplementation": "0xa9657EcfE33001009309f5a1C62f2Bf666A20052",
+    "ScoreRegistry": "0xD1667826F02B0914ae328C58b6ECee70a7f30Fd6"
+  },
+  "deployer": "0x9CD5CdF6Fe94C9504cDaf4dd15aC1B9ddd962E7a",
+  "network": "hedera-testnet",
+  "operator": "0x7B58e5e2BB195F8CF3078aB7E45d7f1dc7c052F3",
+  "protocolTreasury": "0x663823235614aA08b5E74fccEcbE0898635B9Fe9"
+}

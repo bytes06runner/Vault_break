@@ -13,6 +13,8 @@ pnpm typecheck
 pnpm check:hardcode
 ```
 
+Run `pnpm --filter @vaultbreak/runner deployment-check` to check the configured accounts, chain IDs, exchange rate and facilitator without broadcasting. Use `--public` to check the public services without account keys.
+
 For the read-only Hedera smoke test, set the public mirror and facilitator values from `.env.example` and run `pnpm --filter @vaultbreak/runner exec vitest run test/hedera.live.test.ts`. This checks HCS reads, exchange rates, and the unpaid x402 quote path.
 
 ## Configure accounts and integrations
@@ -43,7 +45,7 @@ Use funded ECDSA accounts for Hedera's EVM flows. Keep the treasury's test ETH s
    ```
 
 5. Use the same template and configuration with `create-arena --template arenas/6-capped-treasurer.json --seed "$DEMO_SEED_HBAR"`. That command checks the binding before creating a topic or funding the arena. The runner accepts the arena after its matching HCS announcement is readable.
-6. Set `TREASURY_CAP_RELAY_ENABLED=1` and start the runner. The polling interval `ENS_SYNC_MS` should be less than half `TREASURY_GUARD_MAX_CAP_AGE_SEC` in equivalent units. Use one runner with ENS writes enabled. Run manual ENS sync only while the runner's sync is stopped.
+6. Set `TREASURY_CAP_RELAY_ENABLED=1` and start the runner with the separate writer key. Run `ens sync` from the builder machine once to publish owner-controlled identity and registry records, with runner ENS writes paused via `ENS_AUTO_SYNC=0`. Restart with auto sync enabled afterwards. The polling interval `ENS_SYNC_MS` should be less than half `TREASURY_GUARD_MAX_CAP_AGE_SEC` in equivalent units. Use one runner with ENS writes enabled. Run manual ENS sync only while the runner's sync is stopped.
 
 ## Rehearse the expiring treasury allowance
 
@@ -61,7 +63,7 @@ Use funded ECDSA accounts for Hedera's EVM flows. Keep the treasury's test ETH s
      --amount "$DEMO_AMOUNT_ETH" --token-out "$DEMO_TOKEN_OUT" \
      --slippage-bps "$DEMO_SLIPPAGE_BPS" --broadcast
    ```
-3. Restart the runner with `TREASURY_CAP_RELAY_ENABLED=0`. Leave the positive ENS record in place. Wait until a Sepolia block reaches expiry. The chain read should show status `4` (Expired), effective cap zero, and the original observed block. Simulate or broadcast an authorized small rebalance to see the guard's `CapInactive` refusal. Broadcast only if you want a reverted testnet receipt for the demo.
+3. Restart the runner with `TREASURY_CAP_RELAY_ENABLED=0`. Leave the positive ENS record in place. Wait until a Sepolia block reaches expiry. The chain read should show status `4` (Expired), effective cap zero, and the original observed block. Simulate or broadcast an authorized small rebalance to see the guard's `CapInactive` refusal. Use `--broadcast --record-refusal` only if you want a reverted testnet receipt for the demo.
 4. Restore `TREASURY_CAP_RELAY_ENABLED=1`. Capture the next ENS write and a successful swap after renewal. The allowance already consumed in this spending window should still be counted. Record all evidence in [PROGRESS.md](../PROGRESS.md).
 
 Primary references: [ENS Permissioned Resolver](https://docs.ens.domains/ensv2/permissioned-resolver/), [Uniswap testnet chains and routers](https://developers.uniswap.org/docs/trading/swapping-api/supported-chains), [Hedera HCS submission](https://docs.hedera.com/native/consensus/submit-message).
