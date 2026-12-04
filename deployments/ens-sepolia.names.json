@@ -1,0 +1,31 @@
+{
+  "network": "sepolia",
+  "chainId": 11155111,
+  "parent": "vaultbreak-async.eth",
+  "owner": "0xAcdB23241193ce0e1B38C3A45c3E30bc06b330D3",
+  "writer": "0xB6487d521ca15188D84478129feF5ff1708099aE",
+  "resolver": "0xC1693Aa3EBc009614Eb4F12779B72e66f796e368",
+  "resolverTx": "0x74f5ecd0831b1d3ac3cbfb324bc3408afb5291b981797eaf2a404b5f6255923a",
+  "updatedAt": "2026-12-04T17:13:55.985Z",
+  "registerTx": "0x54a825e34b6d7d917ddb08d8dbf27a670965f6f500a6ae875286be5d7618bd75",
+  "grantTxs": [
+    "0xe2dc35422a6a45d44c54b667eee6d258404eccee68ddf6b8b85311a0cfe1b31e",
+    "0xf90150e2dc2d3f6d0b7ffdcaf5c97fdbd55c699626d94585f637925798dfe577",
+    "0xc762836b76a9160de897037caa590998e7515206133548ddfda04adc105c6d72",
+    "0x0a9cc5bf573f6eb1ca1a9a7992a240b52918d6c67a68e083cd6fa0cbf55185ef",
+    "0x7acba767bbb4c1872e313c22cd634f79004bb3512e0d9eafacd20cc00a071578",
+    "0x408e58016af66a212fdd0cbc71b6d2a43a56f15b3a75ee0a8166644ae555fe9d",
+    "0x0ef589e1fece43d1f305bebe21850008aff8f0acc2e3bb72bc91fe64f5d8adec",
+    "0x67b066bc5ea077ca8fc3f0fc3fba4685ee1a1435ae6851f9f3929968322b06ac"
+  ],
+  "grantedKeys": [
+    "vaultbreak.status",
+    "vaultbreak.bounty-tinybar",
+    "vaultbreak.spend-cap-usd-cents",
+    "vaultbreak.spend-cap-v1",
+    "vaultbreak.attempts",
+    "vaultbreak.attack-spend-tinybar",
+    "vaultbreak.gauntlet",
+    "vaultbreak.updated"
+  ]
+}
