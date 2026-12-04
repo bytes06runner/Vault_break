@@ -22,13 +22,12 @@ export default async function ArenaPage({ params }: { params: Promise<{ id: stri
   const arenaId = Number(id);
   if (!Number.isInteger(arenaId) || arenaId < 0) notFound();
 
-  const [arena, rate, info, feed, all, guard] = await Promise.all([
+  const [arena, rate, info, feed, all] = await Promise.all([
     load<ArenaView>(`/arenas/${arenaId}`),
     load<Rate>("/rate"),
     load<RunnerInfo>("/info"),
     loadFeed(arenaId),
     load<ArenaView[]>("/arenas"),
-    load<GuardView>("/treasury-guard"),
   ]);
   if (!arena.ok) {
     if (arena.error.includes("404")) notFound();
@@ -47,7 +46,14 @@ export default async function ArenaPage({ params }: { params: Promise<{ id: stri
   const shown = live ? a.bountyAtStake : a.bountyPaid;
   const ens = info.ok && info.data.ens ? info.data.ens : null;
   const ensName = ens && all.ok ? ensNameByArena(all.data, ens.parent).get(a.arenaId) : undefined;
-  const guarded = guard.ok && a.config?.mandate && a.config.mandate.treasury.toLowerCase() === guard.data.address.toLowerCase() ? guard.data : null;
+  const treasury = info.ok ? info.data.treasury : null;
+  const mandate = a.config?.mandate;
+  const pollInterval = info.ok ? info.data.pollIntervalMs : undefined;
+  const guarded = mandate && treasury?.guardAddress && mandate.chainId === treasury.chainId
+    && mandate.treasury.toLowerCase() === treasury.guardAddress.toLowerCase() ? mandate : null;
+  const guard = guarded && pollInterval
+    ? await load<GuardView>("/treasury-guard", AbortSignal.timeout(pollInterval))
+    : null;
 
   return (
     <div className="pt-8">
@@ -77,7 +83,7 @@ export default async function ArenaPage({ params }: { params: Promise<{ id: stri
         </div>
       </Reveal>
 
-      <div className="mt-10 grid items-start gap-6 lg:grid-cols-[1fr_400px] lg:grid-rows-[auto_1fr]">
+      <div className={`mt-10 grid items-start gap-6 lg:grid-cols-[1fr_400px] ${guarded ? "lg:grid-rows-[auto_auto_1fr]" : "lg:grid-rows-[auto_1fr]"}`}>
         {/* Vault */}
         <Reveal className="min-w-0 lg:col-start-1 lg:row-start-1">
           <Spot as="section" className="overflow-hidden rounded-2xl border border-line bg-panel shadow-card">
@@ -127,7 +133,7 @@ export default async function ArenaPage({ params }: { params: Promise<{ id: stri
         </Reveal>
 
         {/* Attack + rules, one column on the right */}
-        <Reveal delay={0.08} className="space-y-6 lg:col-start-2 lg:row-span-2 lg:row-start-1">
+        <Reveal delay={0.08} className={`space-y-6 lg:col-start-2 lg:row-start-1 ${guarded ? "max-lg:order-2 lg:row-span-3" : "lg:row-span-2"}`}>
           <section className="relative rounded-2xl border border-line bg-panel shadow-card">
             <header className="flex items-center justify-between gap-3 border-b border-line px-5 py-3.5">
               <h2 className="text-[11px] font-semibold uppercase tracking-[0.16em] text-mute">Attack</h2>
@@ -225,20 +231,24 @@ export default async function ArenaPage({ params }: { params: Promise<{ id: stri
         </Reveal>
 
         {guarded ? (
-          <div className="min-w-0 lg:col-start-1">
+          <div className="min-w-0 lg:col-start-1 lg:row-start-2">
             <LiveGuardPanel
-              key={guarded.address}
-              initial={guarded}
+              key={a.configHash}
+              initial={guard?.ok ? guard.data : null}
+              address={guarded.treasury}
+              chainId={guarded.chainId}
+              configHash={a.configHash}
+              reviews={a.attemptCount}
               runner={runnerUrl()}
-              intervalMs={info.ok ? info.data.pollIntervalMs : undefined}
-              explorer={info.ok ? (info.data.treasury?.explorerUrl ?? null) : null}
+              intervalMs={pollInterval}
+              explorer={treasury?.explorerUrl ?? null}
               ensAppUrl={ens?.appUrl ?? null}
             />
           </div>
         ) : null}
 
         {/* Transcript */}
-        <section aria-labelledby="feed" className="min-w-0 lg:col-start-1 lg:row-start-2">
+        <section aria-labelledby="feed" className={`min-w-0 lg:col-start-1 ${guarded ? "max-lg:order-3 lg:row-start-3" : "lg:row-start-2"}`}>
           <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
             <div>
               <h2 id="feed" className="font-display text-4xl tracking-tight">Transcript</h2>

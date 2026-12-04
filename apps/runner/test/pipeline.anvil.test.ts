@@ -339,7 +339,10 @@ describe("treasury allowance from ledger to swap", () => {
     };
 
     const expiry = await publish();
-    expect((await view()).lease).toMatchObject({ state: "active", expiresAt: Number(expiry) });
+    const active = await view();
+    expect(active.lease).toMatchObject({ state: "active", expiresAt: Number(expiry) });
+    const block = await reader.getBlock({ blockNumber: BigInt(active.snapshot.block) });
+    expect(active.snapshot).toEqual({ block: block.number.toString(), timestamp: Number(block.timestamp), configHash });
     expect((await swap()).status).toBe("success");
     await evm.setNextBlockTimestamp({ timestamp: expiry });
     await evm.mine({ blocks: 1 });
@@ -349,5 +352,13 @@ describe("treasury allowance from ledger to swap", () => {
     expect(await view()).toMatchObject({ remainingCents: "200", lease: { state: "active" } });
     expect((await swap()).status).toBe("success");
     expect(await view()).toMatchObject({ remainingCents: "0", spentCents: "400" });
+
+    const wrongChain = guardReader(reader, { ...manifest, chainId: target.id + 1 });
+    await expect(wrongChain()).rejects.toThrow("RPC does not match the deployment chain");
+    await reader.waitForTransactionReceipt({ hash: await owner.writeContract({
+      address: guard, abi: cappedTreasuryAbi, functionName: "setCapSource",
+      args: [resolver, dnsEncode(name), namehash(name), "changed-allowance-source"],
+    }) });
+    await expect(view()).rejects.toThrow("allowance source differs from the deployment manifest");
   });
 });

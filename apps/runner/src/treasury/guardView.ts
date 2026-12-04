@@ -1,5 +1,5 @@
-import { erc20Abi, type Address, type PublicClient } from "viem";
-import { cappedTreasuryAbi, type TreasuryGuardDeployment } from "@vaultbreak/shared";
+import { erc20Abi, namehash, zeroHash, type Address, type PublicClient } from "viem";
+import { cappedTreasuryAbi, dnsEncode, type TreasuryGuardDeployment } from "@vaultbreak/shared";
 
 /** The treasury guard as the site shows it: its live limit (read from ENS by the contract itself) and holdings. */
 const leaseStates = ["unbound", "unavailable", "invalid", "future", "expired", "active"] as const;
@@ -11,6 +11,7 @@ export interface GuardView {
   capKey: string;
   router: string;
   capCents: string;
+  snapshot: { block: string; timestamp: number; configHash: string | null };
   lease?: { state: typeof leaseStates[number]; observedAt: number | null; expiresAt: number | null; sourceBlock: string | null };
   spentCents: string;
   remainingCents: string;
@@ -21,11 +22,17 @@ export interface GuardView {
 export function guardReader(pub: PublicClient, g: TreasuryGuardDeployment) {
   const a = g.address as Address;
   return async (): Promise<GuardView> => {
-    const block = await pub.getBlock();
+    const [chainId, block] = await Promise.all([pub.getChainId(), pub.getBlock()]);
+    if (chainId !== g.chainId) throw new Error("treasury RPC does not match the deployment chain");
     const blockNumber = block.number;
-    const read = <F extends "capCents" | "capLease" | "spentCentsInWindow" | "windowStart" | "router" | "window">(functionName: F) =>
+    const read = <F extends "capCents" | "capLease" | "spentCentsInWindow" | "windowStart" | "router" | "window" | "capResolver" | "capName" | "capNode" | "capKey" | "configHash" | "maxCapAge">(functionName: F) =>
       pub.readContract({ address: a, abi: cappedTreasuryAbi, functionName, blockNumber });
-    const [cap, lease, recordedSpent, start, router, window, eth, tokens] = await Promise.all([
+    const [source, cap, lease, recordedSpent, start, router, window, eth, tokens] = await Promise.all([
+      Promise.all([
+        read("capResolver"), read("capName"), read("capNode"), read("capKey"),
+        g.maxCapAgeSec ? read("configHash") : null,
+        g.maxCapAgeSec ? read("maxCapAge") : null,
+      ]),
       g.maxCapAgeSec ? null : read("capCents"),
       g.maxCapAgeSec ? read("capLease") : null,
       read("spentCentsInWindow"),
@@ -44,6 +51,12 @@ export function guardReader(pub: PublicClient, g: TreasuryGuardDeployment) {
         }),
       ),
     ]);
+    const [resolver, name, node, key, configHash, maxAge] = source;
+    if (resolver.toLowerCase() !== g.capResolver.toLowerCase() || name !== dnsEncode(g.capName)
+      || node !== namehash(g.capName) || key !== g.capKey
+      || (maxAge !== null && maxAge.toString() !== String(g.maxCapAgeSec))) {
+      throw new Error("treasury allowance source differs from the deployment manifest");
+    }
     const effectiveCap = lease?.[1] ?? cap ?? 0n;
     const spent = block.timestamp >= start + window ? 0n : recordedSpent;
     const left = spent >= effectiveCap ? 0n : effectiveCap - spent;
@@ -51,9 +64,14 @@ export function guardReader(pub: PublicClient, g: TreasuryGuardDeployment) {
       address: g.address,
       chainId: g.chainId,
       capName: g.capName,
-      capKey: g.capKey,
+      capKey: key,
       router,
       capCents: effectiveCap.toString(),
+      snapshot: {
+        block: blockNumber.toString(),
+        timestamp: Number(block.timestamp),
+        configHash: configHash === zeroHash ? null : configHash,
+      },
       lease: lease ? {
         state: leaseStates[lease[0]] ?? "invalid",
         observedAt: Number(lease[2]) || null,

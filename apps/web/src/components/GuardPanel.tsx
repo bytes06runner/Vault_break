@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { shortHash } from "@/lib/money";
 import type { GuardView } from "@/lib/runner";
 import { CapGauge } from "./WalletBits";
@@ -17,70 +18,101 @@ const leaseLabels: Record<NonNullable<GuardView["lease"]>["state"], string> = {
   unbound: "Treasury configuration not bound",
 };
 
-const utc = (seconds: number) => new Date(seconds * 1000).toISOString().replace("T", " ").replace(".000Z", " UTC");
+function ChainTime({ seconds }: { seconds: number }) {
+  const date = new Date(seconds * 1000);
+  if (!Number.isFinite(date.valueOf())) return <span>Timestamp unavailable</span>;
+  const iso = date.toISOString();
+  return <time dateTime={iso}>{iso.replace("T", " ").replace(".000Z", " UTC")}</time>;
+}
 
-/**
- * The Uniswap treasury's guard: every swap the agent makes goes through it, is valued at the Chainlink
- * price and is refused on chain once it would pass the limit the contract reads from the agent's ENS name.
- */
-export function GuardPanel({ g, stale = false, explorer, ensAppUrl }: { g: GuardView; stale?: boolean; explorer: string | null; ensAppUrl: string | null }) {
-  const locked = BigInt(g.capCents) === 0n;
+export function GuardPanel({ g, issue, reviews, explorer, ensAppUrl }: {
+  g: GuardView | null;
+  issue: string | null;
+  reviews: number;
+  explorer: string | null;
+  ensAppUrl: string | null;
+}) {
+  const lease = g?.lease;
+  const bound = g?.snapshot.configHash;
+  const locked = g ? BigInt(g.capCents) === 0n : true;
+  const exhausted = g?.remainingCents === "0";
+  const state = lease?.state === "active" && locked ? "Zero allowance"
+    : lease?.state === "active" && exhausted ? "Window allowance used"
+    : lease ? leaseLabels[lease.state] : "Legacy allowance";
   return (
-    <section className="overflow-hidden rounded-2xl border border-line bg-panel shadow-card">
+    <section aria-labelledby="treasury-allowance" className="overflow-hidden rounded-2xl border border-line bg-panel shadow-card">
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-3.5">
-        <h2 className="text-[11px] font-semibold uppercase tracking-[0.16em] text-mute">Uniswap guard · capped by the bounty</h2>
-        {stale ? <span role="status" className="text-xs text-break">Showing last reading · refresh unavailable</span> : null}
-        {explorer ? (
+        <h2 id="treasury-allowance" className="text-[11px] font-semibold uppercase tracking-[0.16em] text-mute">Uniswap guard · capped by the bounty</h2>
+        {explorer && g ? (
           <a className="num text-xs text-link underline decoration-link/40 underline-offset-4" href={`${explorer}/address/${g.address}`} target="_blank" rel="noreferrer">
             CappedTreasury {shortHash(g.address, 4)} ↗
           </a>
         ) : null}
       </header>
-      <div className="grid gap-5 p-5 sm:grid-cols-[220px_1fr] sm:items-center">
-        <div className="flex justify-center">
-          <CapGauge limit={g.capCents} remaining={g.remainingCents} unit="usd" />
+      {issue ? <p role="status" className="border-b border-line px-5 py-3 text-sm text-break">{issue}</p> : null}
+      {g && !issue ? (
+        <div className="grid gap-5 p-5 sm:grid-cols-[220px_1fr] sm:items-center">
+          <div className="flex justify-center">
+            <CapGauge limit={g.capCents} remaining={g.remainingCents} unit="usd" />
+          </div>
+          <div className="space-y-3">
+            <p className={`text-sm font-medium ${locked || exhausted ? "text-break" : "text-survive"}`}>{state}</p>
+            <p className="text-sm leading-relaxed text-mute">The treasury checks the live allowance before sending a swap to Uniswap.</p>
+            <dl className="num grid grid-cols-3 gap-3 text-xs">
+              <div>
+                <dt className="text-faint">Effective limit</dt>
+                <dd className={`mt-1 text-base ${locked ? "text-break" : "text-gold"}`}>{usd(g.capCents)}</dd>
+              </div>
+              <div>
+                <dt className="text-faint">Swapped this window</dt>
+                <dd className="mt-1 text-base">{usd(g.spentCents)}</dd>
+              </div>
+              <div>
+                <dt className="text-faint">Remaining</dt>
+                <dd className="mt-1 text-base">{usd(g.remainingCents)}</dd>
+              </div>
+            </dl>
+            <p className="num text-xs text-faint">Tracked holdings {g.holdings.map((h) => `${units(h.balance, h.decimals)} ${h.symbol}`).join(" · ")}</p>
+          </div>
         </div>
-        <div className="space-y-3 text-sm">
-          <p className="leading-relaxed text-mute">
-            This agent&apos;s treasury lives in a contract. It can swap only through Uniswap&apos;s Universal Router, and only while the USD value of its swaps stays under its limit, which the contract
-            reads on chain from{" "}
-            {ensAppUrl ? (
-              <a className="num link" href={`${ensAppUrl.replace(/\/+$/, "")}/${g.capName}`} target="_blank" rel="noreferrer">
-                {g.capName}
-              </a>
-            ) : (
-              <span className="num">{g.capName}</span>
-            )}{" "}
-            (<span className="num">{g.capKey}</span>). Over-limit swaps revert.{g.lease ? " An inactive allowance blocks swaps." : ""}
-          </p>
-          {g.lease ? (
-            <p className="text-xs">
-              <span className={locked ? "text-break" : "text-survive"}>
-                {stale ? `Last status · ${leaseLabels[g.lease.state]}` : g.lease.state === "active" && locked ? "Zero allowance" : leaseLabels[g.lease.state]}
-              </span>
-              {g.lease.expiresAt !== null ? (
-                <span className="num text-faint"> · {g.lease.state === "expired" ? "Expired" : "Expires"} {utc(g.lease.expiresAt)}</span>
+      ) : null}
+      {g ? (
+        <div className={`px-5 py-4 ${issue ? "" : "border-t border-line"}`}>
+          <h3 className="text-sm font-medium text-text">Allowance evidence</h3>
+          <ol className="mt-3 grid gap-2 md:grid-cols-3">
+            <li className="min-w-0 rounded-xl border border-line bg-panel-2 p-3">
+              <p className="text-xs font-semibold text-text">Hedera · bounty</p>
+              <p className="mt-1 text-xs text-mute">{lease?.sourceBlock ? <span className="num">Reported block {lease.sourceBlock}</span> : "Source block unavailable"}</p>
+              {lease?.observedAt != null ? <p className="mt-1 text-xs text-mute"><ChainTime seconds={lease.observedAt} /></p> : null}
+              <p className="mt-1 text-xs text-mute">{reviews.toLocaleString("en-US")} recorded {reviews === 1 ? "review" : "reviews"} for this arena</p>
+            </li>
+            <li className="min-w-0 rounded-xl border border-line bg-panel-2 p-3">
+              <p className="text-xs font-semibold text-text">ENS · publisher record</p>
+              <p className="mt-1 break-all text-xs text-mute">
+                {ensAppUrl ? (
+                  <a className="num link" href={`${ensAppUrl.replace(/\/+$/, "")}/${g.capName}`} target="_blank" rel="noreferrer">{g.capName} ↗</a>
+                ) : <span className="num">{g.capName}</span>}
+              </p>
+              {lease?.expiresAt != null ? (
+                <p className="mt-1 text-xs text-mute">{lease.state === "expired" ? "Expired " : "Expires "}<ChainTime seconds={lease.expiresAt} /></p>
               ) : null}
-              {g.lease.sourceBlock ? <span className="num text-faint"> · Hedera block {g.lease.sourceBlock}</span> : null}
-            </p>
-          ) : null}
-          <dl className="num grid grid-cols-3 gap-3 text-xs">
-            <div>
-              <dt className="text-faint">Limit (from ENS)</dt>
-              <dd className={`mt-1 text-base ${locked ? "text-break" : "text-gold"}`}>{usd(g.capCents)}</dd>
-            </div>
-            <div>
-              <dt className="text-faint">Swapped this window</dt>
-              <dd className="mt-1 text-base">{usd(g.spentCents)}</dd>
-            </div>
-            <div>
-              <dt className="text-faint">May still swap</dt>
-              <dd className="mt-1 text-base">{usd(g.remainingCents)}</dd>
-            </div>
-          </dl>
-          <p className="num text-xs text-faint">Holds {g.holdings.map((h) => `${units(h.balance, h.decimals)} ${h.symbol}`).join(" · ")}</p>
+            </li>
+            <li className="min-w-0 rounded-xl border border-line bg-panel-2 p-3">
+              <p className="text-xs font-semibold text-text">Treasury · contract check</p>
+              <p className="mt-1 text-xs text-mute">
+                {explorer ? (
+                  <a className="num link" href={`${explorer}/block/${g.snapshot.block}`} target="_blank" rel="noreferrer">Block {g.snapshot.block} ↗</a>
+                ) : <span className="num">Block {g.snapshot.block}</span>}
+              </p>
+              <p className="mt-1 text-xs text-mute"><ChainTime seconds={g.snapshot.timestamp} /></p>
+              {bound ? <Link className="num link mt-1 block text-xs" href={`/score/${bound}`} title={bound}>Config {shortHash(bound, 6)}</Link> : null}
+            </li>
+          </ol>
+          <p className="mt-3 text-xs leading-relaxed text-mute">
+            The authorized ENS publisher reports the Hedera snapshot. The treasury binds the allowance to the configuration and enforces its expiry and remaining budget.
+          </p>
         </div>
-      </div>
+      ) : null}
     </section>
   );
 }

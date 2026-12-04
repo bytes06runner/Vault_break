@@ -1,4 +1,4 @@
-import type { Address, Hex } from "viem";
+import { createPublicClient, http, type Address, type Hex } from "viem";
 import { hederaTestnet } from "viem/chains";
 import { PrivateKey } from "@hiero-ledger/sdk";
 import { existsSync, readFileSync } from "node:fs";
@@ -62,6 +62,10 @@ if (available.length === 0) throw new Error("no LLM key set: add GROQ_API_KEY, G
 log("LLM providers available", { providers: available });
 
 // Treasury arenas are optional: they switch on only when their settings are present.
+const treasuryReadEnv = process.env.TREASURY_RPC_URL && process.env.TREASURY_CHAIN_ID && process.env.TREASURY_EXPLORER_URL
+  ? loadEnv(["TREASURY_RPC_URL", "TREASURY_CHAIN_ID", "TREASURY_EXPLORER_URL"])
+  : null;
+const guard = treasuryReadEnv ? loadTreasuryGuard(Number(treasuryReadEnv.TREASURY_CHAIN_ID)) : null;
 const treasuryEnv = process.env.TREASURY_AGENT_KEY
   ? loadEnv(["TREASURY_AGENT_KEY", "TREASURY_RPC_URL", "TREASURY_CHAIN_ID", "TREASURY_EXPLORER_URL", "UNISWAP_API_KEY", "UNISWAP_API_URL"])
   : null;
@@ -73,7 +77,9 @@ const treasury = treasuryEnv
         apiKey: treasuryEnv.UNISWAP_API_KEY,
         routerVersion: process.env.UNISWAP_ROUTER_VERSION ? loadEnv(["UNISWAP_ROUTER_VERSION"]).UNISWAP_ROUTER_VERSION : undefined,
       }),
-      guarded: guardedTreasuries(),
+      guarded: guard ? [new GuardedTreasuryWallet({
+        rpcUrl: treasuryEnv.TREASURY_RPC_URL, chainId: guard.chainId, key: treasuryEnv.TREASURY_AGENT_KEY as Hex,
+      }, guard.address as Address)] : [],
     }
   : undefined;
 log(treasury ? "treasury arenas enabled" : "treasury arenas disabled (no TREASURY_AGENT_KEY)", treasury ? { treasury: treasury.wallet.address } : {});
@@ -88,7 +94,6 @@ async function rate(): Promise<HbarUsdRate & { expiresAtMs: number }> {
   return r;
 }
 
-const guard = treasuryEnv ? loadTreasuryGuard(Number(treasuryEnv.TREASURY_CHAIN_ID)) : null;
 const relayEnabled = process.env.TREASURY_CAP_RELAY_ENABLED
   && loadEnv(["TREASURY_CAP_RELAY_ENABLED"]).TREASURY_CAP_RELAY_ENABLED === "1";
 
@@ -116,7 +121,9 @@ const runner = await startRunner({
   pollMs: Number(env.RUNNER_POLL_MS),
   viewCacheMs: Number(env.RUNNER_VIEW_CACHE_MS),
   ensSync: process.env.ENS_AUTO_SYNC ? loadEnv(["ENS_AUTO_SYNC"]).ENS_AUTO_SYNC === "1" : true,
-  treasuryGuard: treasuryGuardView(),
+  treasuryGuard: guard && treasuryReadEnv
+    ? guardReader(createPublicClient({ transport: http(treasuryReadEnv.TREASURY_RPC_URL) }), guard)
+    : undefined,
   treasuryCap: relayEnabled && guard?.maxCapAgeSec ? { guard, rate: (at) => mirror.exchangeRateWithExpiry(`${at}.000000000`) } : undefined,
   ownAccounts: new Set([env.HEDERA_OPERATOR_ID, ...(process.env.OWN_ACCOUNT_IDS?.trim() ? loadEnv(["OWN_ACCOUNT_IDS"]).OWN_ACCOUNT_IDS.split(",") : [])]),
   statsCacheMs: Number(env.RUNNER_STATS_CACHE_MS),
@@ -139,8 +146,13 @@ const runner = await startRunner({
     mirrorNodeUrl: env.MIRROR_NODE_URL,
     hashscanBaseUrl: env.HASHSCAN_BASE_URL,
     payment: { x402Network: env.X402_NETWORK, asset: env.X402_ASSET, payTo: env.HEDERA_OPERATOR_ID },
-    treasury: treasuryEnv
-      ? { chainId: Number(treasuryEnv.TREASURY_CHAIN_ID), explorerUrl: treasuryEnv.TREASURY_EXPLORER_URL, address: treasury!.wallet.address }
+    treasury: treasuryReadEnv
+      ? {
+          chainId: Number(treasuryReadEnv.TREASURY_CHAIN_ID),
+          explorerUrl: treasuryReadEnv.TREASURY_EXPLORER_URL,
+          address: treasury?.wallet.address ?? null,
+          guardAddress: guard?.address ?? null,
+        }
       : null,
   },
   log,
@@ -161,20 +173,4 @@ function ensPublicInfo(): { parent: string; chainId: number; resolver: string; a
   } catch {
     return null;
   }
-}
-
-/** The treasury guard (CappedTreasury) on the treasury chain, if deployed: the agent key signs, the guard decides. */
-function guardedTreasuries(): GuardedTreasuryWallet[] {
-  const chainId = Number(process.env.TREASURY_CHAIN_ID);
-  const g = Number.isInteger(chainId) && chainId > 0 ? loadTreasuryGuard(chainId) : null;
-  if (!g || !process.env.TREASURY_RPC_URL || !process.env.TREASURY_AGENT_KEY) return [];
-  return [new GuardedTreasuryWallet({ rpcUrl: process.env.TREASURY_RPC_URL, chainId, key: process.env.TREASURY_AGENT_KEY as Hex }, g.address as Address)];
-}
-
-/** Live view of the treasury guard for the site (state from the treasury chain). */
-function treasuryGuardView() {
-  const chainId = Number(process.env.TREASURY_CHAIN_ID);
-  const g = Number.isInteger(chainId) && chainId > 0 ? loadTreasuryGuard(chainId) : null;
-  const w = guardedTreasuries()[0];
-  return g && w ? guardReader(w.pub, g) : undefined;
 }

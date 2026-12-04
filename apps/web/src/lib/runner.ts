@@ -82,7 +82,7 @@ export interface RunnerInfo {
   mirrorNodeUrl: string;
   hashscanBaseUrl: string | null;
   payment: { x402Network: string; asset: string; payTo: string };
-  treasury?: { chainId: number; explorerUrl: string; address: string } | null;
+  treasury?: { chainId: number; explorerUrl: string; address: string | null; guardAddress?: string | null } | null;
 }
 
 export interface Rate {
@@ -124,9 +124,9 @@ export type LiveEvent =
 export type Loaded<T> = { ok: true; data: T } | { ok: false; error: string };
 
 /** Server-side read. Never cached: every page shows the chain as it is now. */
-export async function load<T>(path: string): Promise<Loaded<T>> {
+export async function load<T>(path: string, signal?: AbortSignal): Promise<Loaded<T>> {
   try {
-    const res = await fetch(`${serverRunnerUrl()}${path}`, { cache: "no-store" });
+    const res = await fetch(`${serverRunnerUrl()}${path}`, { cache: "no-store", signal });
     if (!res.ok) return { ok: false, error: `runner answered ${res.status}` };
     return { ok: true, data: (await res.json()) as T };
   } catch (e) {
@@ -182,6 +182,7 @@ export interface GuardView {
   capKey: string;
   router: string;
   capCents: string;
+  snapshot: { block: string; timestamp: number; configHash: string | null };
   lease?: {
     state: "unbound" | "unavailable" | "invalid" | "future" | "expired" | "active";
     observedAt: number | null;
