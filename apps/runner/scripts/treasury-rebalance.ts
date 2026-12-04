@@ -1,7 +1,7 @@
 import { parseArgs } from "node:util";
 import { getAddress, parseEther, zeroAddress, type Hex } from "viem";
 import { sepolia } from "viem/chains";
-import { cappedTreasuryAbi, loadEnv, loadTreasuryGuard } from "@vaultbreak/shared";
+import { cappedTreasuryAbi, loadEnv, loadTreasuryGuard, treasuryGuardSlot } from "@vaultbreak/shared";
 import { GuardedTreasuryWallet } from "../src/treasury/guardedWallet.js";
 import { quotedOutput, UniswapClient } from "../src/treasury/uniswap.js";
 
@@ -32,7 +32,7 @@ if (amount <= 0n || !Number.isInteger(slippageBps) || slippageBps < 0 || slippag
 
 const env = loadEnv(["TREASURY_CHAIN_ID", "TREASURY_RPC_URL", "TREASURY_AGENT_KEY", "UNISWAP_API_URL", "UNISWAP_API_KEY"]);
 if (Number(env.TREASURY_CHAIN_ID) !== sepolia.id) throw new Error("the rehearsal requires Ethereum Sepolia");
-const guard = loadTreasuryGuard(sepolia.id);
+const guard = loadTreasuryGuard(sepolia.id, undefined, treasuryGuardSlot());
 if (!guard?.maxCapAgeSec) throw new Error("deploy the expiring CappedTreasury first");
 const swapper = getAddress(guard.address);
 const wallet = new GuardedTreasuryWallet({ rpcUrl: env.TREASURY_RPC_URL, chainId: sepolia.id, key: env.TREASURY_AGENT_KEY as Hex }, swapper, values["record-refusal"]);

@@ -182,6 +182,8 @@ export interface GuardView {
   capKey: string;
   router: string;
   capCents: string;
+  operatorCeilingCents?: string;
+  pricingReady?: boolean;
   snapshot: { block: string; timestamp: number; configHash: string | null };
   lease?: {
     state: "unbound" | "unavailable" | "invalid" | "future" | "expired" | "active";

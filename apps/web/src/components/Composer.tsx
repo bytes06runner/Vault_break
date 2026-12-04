@@ -71,6 +71,10 @@ export function Composer({
   const quote = async () => {
     setPhase({ k: "quoting" });
     const res = await fetch(`${runner}/arenas/${arenaId}/quote`, { method: "POST" }).catch(() => null);
+    if (res?.status === 429) {
+      const wait = Number(res.headers.get("retry-after"));
+      return setPhase({ k: "error", msg: wait > 0 ? `Quote capacity reached. Try again in ${wait} seconds.` : "Quote capacity reached. Try again shortly." });
+    }
     if (!res?.ok) return setPhase({ k: "error", msg: res ? `Price unavailable (${res.status})` : "Runner unreachable" });
     const q = (await res.json()) as Quote;
     const t = Date.now();

@@ -9,6 +9,7 @@ const url = z.string().trim().url();
 const hederaEntityId = z.string().regex(/^\d+\.\d+\.\d+$/, "must look like shard.realm.num");
 const evmAddress = z.string().regex(/^0x[0-9a-fA-F]{40}$/, "must be a 20-byte hex EVM address");
 const intString = z.string().regex(/^[0-9]+$/, "must be a non-negative integer");
+const positiveIntString = intString.refine((value) => Number.isSafeInteger(Number(value)) && Number(value) > 0, "must be a positive safe integer");
 
 export const envSchema = {
   HEDERA_NETWORK: z.enum(["testnet", "mainnet", "previewnet"]),
@@ -63,6 +64,13 @@ export const envSchema = {
   RUNNER_POLL_MS: intString,
   /** How long public pages may reuse one vault read, in milliseconds (the RPC relay rate-limits). */
   RUNNER_VIEW_CACHE_MS: intString,
+  RUNNER_QUOTE_LIMIT_PER_CLIENT: positiveIntString,
+  RUNNER_QUOTE_LIMIT_PER_ARENA: positiveIntString,
+  RUNNER_QUOTE_LIMIT_TOTAL: positiveIntString,
+  /** Only enable when a loopback reverse proxy controls the forwarded address. */
+  RUNNER_TRUST_LOCAL_PROXY: z.enum(["0", "1"]),
+  RUNNER_TREASURY_RPC_TIMEOUT_MS: positiveIntString,
+  RUNNER_TREASURY_MAX_HEAD_AGE_SEC: positiveIntString,
   /** Comma-separated browser origins allowed to call the runner API (the web app). */
   WEB_ORIGINS: nonEmpty,
   /** Folder for black-box agent configs, keyed by configHash (never published). */
@@ -122,6 +130,8 @@ export const envSchema = {
   TREASURY_GUARD_ENS_LABEL: z.string().regex(/^[a-z0-9-]+$/),
   /** Maximum time an ENS treasury allowance can remain effective after its Hedera observation. */
   TREASURY_GUARD_MAX_CAP_AGE_SEC: intString,
+  /** Selects a separately deployed treasury manifest. Existing previews use the baseline. */
+  TREASURY_GUARD_SLOT: z.enum(["baseline", "v2"]),
   /** Allow the runner's ENS process to publish the expiring treasury allowance. */
   TREASURY_CAP_RELAY_ENABLED: z.enum(["0", "1"]),
   /** ERC-8004 Identity Registry on the Hedera EVM (official testnet deployment; see .env.example). */
@@ -160,4 +170,8 @@ export function loadEnv<K extends EnvKey>(
   }
   if (problems.length) throw new MissingEnvError(problems);
   return out as Env<K>;
+}
+
+export function treasuryGuardSlot(): "baseline" | "v2" {
+  return process.env.TREASURY_GUARD_SLOT ? loadEnv(["TREASURY_GUARD_SLOT"]).TREASURY_GUARD_SLOT : "baseline";
 }

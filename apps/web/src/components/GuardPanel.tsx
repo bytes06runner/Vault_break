@@ -72,6 +72,10 @@ export function GuardPanel({ g, issue, reviews, explorer, ensAppUrl }: {
                 <dd className="mt-1 text-base">{usd(g.remainingCents)}</dd>
               </div>
             </dl>
+            {g.operatorCeilingCents !== undefined ? (
+              <p className="num text-xs text-faint">Operator ceiling {usd(g.operatorCeilingCents)} per window</p>
+            ) : null}
+            {g.pricingReady === false ? <p className="text-xs text-break">Output pricing is unavailable for at least one configured token.</p> : null}
             <p className="num text-xs text-faint">Tracked holdings {g.holdings.map((h) => `${units(h.balance, h.decimals)} ${h.symbol}`).join(" · ")}</p>
           </div>
         </div>

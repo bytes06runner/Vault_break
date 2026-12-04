@@ -29,3 +29,17 @@ The authorized ENS writer obtains the bounty from ScoreRegistry at a specific He
 ## Wire format
 
 `vaultbreak.spend-cap-v1` is a lowercase hexadecimal string with a `0x` prefix and 72 packed bytes. The fields are `bytes32 configHash`, `uint64 observedAt`, `uint64 expiresAt`, `uint128 cents`, and `uint64 sourceBlock`. Times are Unix seconds. The outer call uses ENSIP-10 `resolve(bytes,bytes)`, wrapping the ERC-634 text profile response. A future observation relative to the target block becomes eligible only when the target chain reaches that timestamp.
+
+## Production milestone
+
+Public quote reservations have configurable limits per source, arena, and runner. Reservations in the payment path still hold a slot. Requests above capacity return 429 before any payment is requested. Concurrent quote requests for an arena share only their in-flight chain read. Each subsequent quote read gets updated chain state.
+
+Treasury readiness has its own endpoint so that operators can distinguish Hedera availability from a failed treasury snapshot, old Sepolia head, or expired automatically managed allowance. The treasury UI uses bounded, shared snapshot reads and continues to hide amounts when their reading is unavailable or past expiry.
+
+## Treasury policy v2
+
+The new contract preserves the ENS wire format and existing swap entry point. The effective window limit is the lower of the published bounty and the owner-set ceiling. Only the owner can change the ceiling. Changes take effect immediately and retain the amount already charged. Setting the ceiling to zero pauses swaps.
+
+The guard computes a minimum output from the ETH/USD and token/USD prices, applying its configured output floor proportion and rounding conservatively to a whole token base unit. An agent can request stricter execution by supplying a higher minimum. Missing, stale, non-positive and future-dated feeds prevent a trade. The router's actual balance delta is checked before a trade is accepted. A failed trade leaves inventory and consumption unchanged. The owner is responsible for choosing and maintaining the correct token/USD feed.
+
+The ENS record still holds the raw bounty. The relay compares successive observations against that raw value. The UI and spend check use the effective amount after applying the ceiling. A compromised publisher can still misstate the bounty within the owner ceiling. Independent witness attestations would require distinct keys and infrastructure that verify the same pinned source block and an on-chain quorum check. No cross-chain proof is assumed by this release.

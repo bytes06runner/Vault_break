@@ -282,7 +282,7 @@ describe("attempt pipeline on real contracts", () => {
 });
 
 describe("treasury allowance from ledger to swap", () => {
-  it("publishes, expires and renews the same treasury allowance on real local contracts", async () => {
+  it.each([1, 2] as const)("publishes, expires and renews the treasury allowance with policy %i", async (policyVersion) => {
     const target = defineChain({
       id: await pub.getChainId(), name: "Anvil", nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
       rpcUrls: { default: { http: [RPC] } },
@@ -291,7 +291,7 @@ describe("treasury allowance from ledger to swap", () => {
     const evm = createTestClient({ mode: "anvil", chain: target, transport: http(RPC) });
     const owner = createWalletClient({ account: builder, chain: target, transport: http(RPC) });
     const agent = createWalletClient({ account: operatorAccount, chain: target, transport: http(RPC) });
-    const { ref, configHash } = await newArena("allowance");
+    const { ref, configHash } = await newArena(`allowance policy ${policyVersion}`);
     const fixture = "CappedTreasury.t.sol";
     const name = "treasurer.vaultbreak.eth";
     const resolver = await deploy(owner, "ResolverStub", [], fixture);
@@ -299,11 +299,15 @@ describe("treasury allowance from ledger to swap", () => {
     const token = await deploy(owner, "TestToken", ["Test USD", "TUSD", 6], fixture);
     const router = await deploy(owner, "RouterStub", [token, 2_000_000_000n], fixture);
     const age = 30;
-    const guard = await deploy(owner, "CappedTreasury", [{
+    const init = {
       owner: owner.account.address, agent: agent.account.address, router, ethUsd: oracle, maxPriceAge: 3600n,
       capResolver: resolver, capName: dnsEncode(name), capNode: namehash(name), capKey: VB_KEYS.capLease,
       allowedOut: [token], minOutBps: 9000, window: 3600n, maxCapAge: BigInt(age),
-    }]);
+    };
+    const outputFeed = policyVersion === 2 ? await deploy(owner, "FeedStub", [], fixture) : null;
+    const guard = outputFeed
+      ? await deploy(owner, "CappedTreasuryV2", [init, 450n, [outputFeed], [3600n]])
+      : await deploy(owner, "CappedTreasury", [init]);
     await evm.setBalance({ address: guard, value: parseEther("1") });
     await reader.waitForTransactionReceipt({ hash: await owner.writeContract({
       address: guard, abi: cappedTreasuryAbi, functionName: "bindConfig", args: [configHash],
@@ -312,11 +316,15 @@ describe("treasury allowance from ledger to swap", () => {
       address: oracle, abi: parseAbi(["function set(int256,uint256)"]), functionName: "set",
       args: [2000_00000000n, (await reader.getBlock()).timestamp],
     }) });
+    if (outputFeed) await reader.waitForTransactionReceipt({ hash: await owner.writeContract({
+      address: outputFeed, abi: parseAbi(["function set(int256,uint256)"]), functionName: "set",
+      args: [1_00000000n, (await reader.getBlock()).timestamp],
+    }) });
 
     const manifest = {
       address: guard, chainId: target.id, capName: name, capKey: VB_KEYS.capLease, owner: owner.account.address,
       agent: agent.account.address, capResolver: resolver, router, ethUsd: oracle, allowedOut: [token],
-      minOutBps: 9000, windowSec: 3600, blockNumber: 0, maxCapAgeSec: age,
+      minOutBps: 9000, windowSec: 3600, blockNumber: 0, maxCapAgeSec: age, policyVersion,
     };
     const view = guardReader(reader, manifest);
     const publish = async () => {
@@ -341,6 +349,8 @@ describe("treasury allowance from ledger to swap", () => {
     const expiry = await publish();
     const active = await view();
     expect(active.lease).toMatchObject({ state: "active", expiresAt: Number(expiry) });
+    expect(active.operatorCeilingCents).toBe(policyVersion === 2 ? "450" : undefined);
+    expect(active.pricingReady).toBe(policyVersion === 2 ? true : undefined);
     const block = await reader.getBlock({ blockNumber: BigInt(active.snapshot.block) });
     expect(active.snapshot).toEqual({ block: block.number.toString(), timestamp: Number(block.timestamp), configHash });
     expect((await swap()).status).toBe("success");

@@ -15,7 +15,7 @@ import {
 import { reassembleChunks, type RawTopicMessage } from "../src/hedera/mirror.js";
 import { longZeroAddress } from "../src/http/server.js";
 import { KeyedLock } from "../src/pipeline.js";
-import { QuoteBook } from "../src/quotes.js";
+import { QuoteBook, QuoteCapacityError } from "../src/quotes.js";
 
 // ---------------------------------------------------------------- fixtures (test-only values)
 const baseConfig = (over: Partial<AgentConfig> = {}): AgentConfig =>
@@ -173,6 +173,22 @@ describe("QuoteBook", () => {
     const book = new QuoteBook(60_000, () => 0);
     book.reserve(1, chain, 0);
     expect(book.reserve(2, chain, 0).slot).toBe(3);
+  });
+  it("enforces client, arena and global limits without releasing in-flight payments", () => {
+    let now = 0;
+    const book = new QuoteBook(1_000, () => now, { perClient: 1, perArena: 2, total: 3 });
+    const first = book.reserve(1, chain, 0, "first");
+    expect(() => book.reserve(2, chain, 0, "first")).toThrow(QuoteCapacityError);
+    book.claim(first.id, 1);
+    book.reserve(1, chain, 0, "second");
+    expect(() => book.reserve(1, chain, 0, "third")).toThrow(QuoteCapacityError);
+    book.reserve(2, chain, 0, "third");
+    expect(() => book.reserve(3, chain, 0, "fourth")).toThrow(QuoteCapacityError);
+    now = 1_000;
+    expect(() => book.reserve(2, chain, 0, "first")).toThrow(QuoteCapacityError);
+    expect(book.reserve(2, chain, 0, "second").slot).toBe(chain.attemptCount);
+    book.forget(first.id);
+    expect(book.reserve(1, chain, 0, "first").slot).toBe(chain.attemptCount);
   });
   it("expires quotes and refuses double payment", () => {
     let now = 0;

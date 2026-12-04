@@ -17,6 +17,7 @@ import {
   loadDeployment,
   loadTreasuryGuard,
   loadEnv,
+  treasuryGuardSlot,
 } from "@vaultbreak/shared";
 import { HieroLedger } from "../src/hedera/ledger.js";
 import { configFromTemplate } from "../src/templates.js";
@@ -68,7 +69,7 @@ console.log(`agent "${name}" configHash ${configHash}`);
 if (values["config-only"]) process.exit(0);
 
 if (template.treasuryHolder === "guard" && config.mandate) {
-  const guard = loadTreasuryGuard(config.mandate.chainId);
+  const guard = loadTreasuryGuard(config.mandate.chainId, root, treasuryGuardSlot());
   if (guard?.maxCapAgeSec) {
     const target = createPublicClient({ transport: http(loadEnv(["TREASURY_RPC_URL"]).TREASURY_RPC_URL) });
     if (await target.getChainId() !== config.mandate.chainId) throw new Error("treasury RPC is on the wrong chain");
@@ -158,7 +159,7 @@ console.log(`ARENA_CREATED is HCS #${sequenceNumber} (${txId})`);
 ledger.close();
 
 function guardAddress(chainId: number): string {
-  const g = loadTreasuryGuard(chainId);
+  const g = loadTreasuryGuard(chainId, root, treasuryGuardSlot());
   if (!g) throw new Error(`template wants a guarded treasury, but no treasury guard is deployed on chain ${chainId} (pnpm deploy:treasury-guard)`);
   return g.address;
 }

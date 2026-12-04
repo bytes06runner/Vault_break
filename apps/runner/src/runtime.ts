@@ -13,9 +13,9 @@ import { createServer } from "./http/server.js";
 import type { Ledger, Payments } from "./hedera/ledger.js";
 import type { HbarUsdRate, TopicReader } from "./hedera/mirror.js";
 import { ArenaQueues, recoverPending, type ArenaRef, type AttemptEvent, type PipelineDeps } from "./pipeline.js";
-import { QuoteBook } from "./quotes.js";
+import { QuoteBook, type QuoteLimits } from "./quotes.js";
 import type { WalletView } from "./wallets.js";
-import type { GuardView } from "./treasury/guardView.js";
+import type { treasuryMonitor } from "./treasury/monitor.js";
 import type { TreasuryCapSource } from "./ens/capRelay.js";
 import { startEnsSync } from "./ens/runnerSync.js";
 
@@ -47,6 +47,8 @@ export interface RunnerConfig {
   registry: Address;
   dataDir: string;
   quoteTtlSeconds: number;
+  quoteLimits?: QuoteLimits;
+  trustLocalProxy?: boolean;
   pollMs: number;
   /** Reuse window for vault reads behind public pages (see createServer). */
   viewCacheMs: number;
@@ -57,7 +59,7 @@ export interface RunnerConfig {
   ownAccounts?: Set<string>;
   statsCacheMs?: number;
   /** Treasury guard reader, when one is deployed on the treasury chain. */
-  treasuryGuard?: () => Promise<GuardView>;
+  treasuryGuard?: ReturnType<typeof treasuryMonitor>;
   /** ScoreGatedWallets to show; none on a network without wallet deployments. */
   wallets?: () => Promise<WalletView[]>;
   port: number;
@@ -79,7 +81,7 @@ export async function startRunner(cfg: RunnerConfig): Promise<{ server: Server; 
     writeDurableJson(scopePath, scope);
   }
   const configs = new ConfigStore(cfg.dataDir);
-  const quotes = new QuoteBook(cfg.quoteTtlSeconds * 1000);
+  const quotes = new QuoteBook(cfg.quoteTtlSeconds * 1000, Date.now, cfg.quoteLimits);
   const listeners = new Set<(e: AttemptEvent) => void>();
   const arenas = new Map<number, ArenaRef>();
 
@@ -178,7 +180,9 @@ export async function startRunner(cfg: RunnerConfig): Promise<{ server: Server; 
     },
     viewCacheMs: cfg.viewCacheMs,
     wallets: cfg.wallets ?? (async () => []),
-    treasuryGuard: cfg.treasuryGuard,
+    treasuryGuard: cfg.treasuryGuard?.view,
+    treasuryReadiness: cfg.treasuryGuard?.readiness,
+    trustLocalProxy: cfg.trustLocalProxy,
     ownAccounts: cfg.ownAccounts ?? new Set(),
     statsCacheMs: cfg.statsCacheMs ?? cfg.viewCacheMs,
     log: cfg.log,

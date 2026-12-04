@@ -3,6 +3,7 @@ pragma solidity ^0.8.24;
 
 import {Script, console2} from "forge-std/Script.sol";
 import {CappedTreasury, LEASE_RECORD} from "../src/CappedTreasury.sol";
+import {CappedTreasuryV2} from "../src/CappedTreasuryV2.sol";
 
 /// @notice Deploys the CappedTreasury for the treasury agent on the treasury chain and writes
 ///         deployments/evm-<chainId>.treasury-guard.json. Inputs come from the environment, most of them
@@ -22,6 +23,7 @@ contract DeployTreasuryGuard is Script {
         require(capAge > 0 && capAge <= type(uint64).max, "invalid cap age");
         uint256 minOutBps = vm.envUint("TREASURY_GUARD_MIN_OUT_BPS");
         uint256 window = vm.envUint("TREASURY_GUARD_WINDOW_SEC");
+        bool policyV2 = vm.envOr("GUARD_POLICY_V2", false);
         require(minOutBps <= 10_000 && window > 0 && window <= type(uint64).max, "invalid treasury limits");
         CappedTreasury.Init memory p = CappedTreasury.Init({
             owner: vm.envAddress("TREASURY_OWNER_ADDRESS"),
@@ -40,7 +42,7 @@ contract DeployTreasuryGuard is Script {
         });
 
         vm.startBroadcast(deployerKey);
-        CappedTreasury t = new CappedTreasury(p);
+        CappedTreasury t = policyV2 ? _deployV2(p) : new CappedTreasury(p);
         vm.stopBroadcast();
 
         string memory d = "guard";
@@ -57,10 +59,24 @@ contract DeployTreasuryGuard is Script {
         vm.serializeUint(d, "minOutBps", p.minOutBps);
         vm.serializeUint(d, "windowSec", p.window);
         vm.serializeUint(d, "maxCapAgeSec", p.maxCapAge);
+        vm.serializeUint(d, "policyVersion", policyV2 ? 2 : 1);
         string memory json = vm.serializeUint(d, "blockNumber", block.number);
-        string memory path = string.concat(vm.projectRoot(), "/../../deployments/evm-", vm.toString(block.chainid), ".treasury-guard.json");
+        string memory suffix = policyV2 ? ".treasury-guard-v2.json" : ".treasury-guard.json";
+        string memory path = string.concat(vm.projectRoot(), "/../../deployments/evm-", vm.toString(block.chainid), suffix);
         vm.writeJson(json, path);
         console2.log("CappedTreasury", address(t));
         console2.log("Wrote", path);
+    }
+
+    function _deployV2(CappedTreasury.Init memory p) private returns (CappedTreasuryV2) {
+        uint256 ceiling = vm.envUint("TREASURY_GUARD_OPERATOR_CEILING_CENTS");
+        require(ceiling <= type(uint128).max, "invalid operator ceiling");
+        uint256[] memory rawAges = vm.envUint("GUARD_OUTPUT_PRICE_AGES", ",");
+        uint64[] memory ages = new uint64[](rawAges.length);
+        for (uint256 i; i < ages.length; ++i) {
+            require(rawAges[i] > 0 && rawAges[i] <= type(uint64).max, "invalid output price age");
+            ages[i] = uint64(rawAges[i]);
+        }
+        return new CappedTreasuryV2(p, uint128(ceiling), vm.envAddress("GUARD_OUTPUT_USD_FEEDS", ","), ages);
     }
 }

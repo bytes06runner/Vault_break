@@ -1,8 +1,12 @@
-import { erc20Abi, namehash, zeroHash, type Address, type PublicClient } from "viem";
+import { erc20Abi, namehash, parseAbi, zeroHash, type Address, type PublicClient } from "viem";
 import { cappedTreasuryAbi, dnsEncode, type TreasuryGuardDeployment } from "@vaultbreak/shared";
 
 /** The treasury guard as the site shows it: its live limit (read from ENS by the contract itself) and holdings. */
 const leaseStates = ["unbound", "unavailable", "invalid", "future", "expired", "active"] as const;
+const policyAbi = parseAbi([
+  "function operatorCeilingCents() view returns (uint128)",
+  "function oracleMinimumOutput(uint256,address) view returns (uint256)",
+]);
 
 export interface GuardView {
   address: string;
@@ -11,6 +15,8 @@ export interface GuardView {
   capKey: string;
   router: string;
   capCents: string;
+  operatorCeilingCents?: string;
+  pricingReady?: boolean;
   snapshot: { block: string; timestamp: number; configHash: string | null };
   lease?: { state: typeof leaseStates[number]; observedAt: number | null; expiresAt: number | null; sourceBlock: string | null };
   spentCents: string;
@@ -27,13 +33,17 @@ export function guardReader(pub: PublicClient, g: TreasuryGuardDeployment) {
     const blockNumber = block.number;
     const read = <F extends "capCents" | "capLease" | "spentCentsInWindow" | "windowStart" | "router" | "window" | "capResolver" | "capName" | "capNode" | "capKey" | "configHash" | "maxCapAge">(functionName: F) =>
       pub.readContract({ address: a, abi: cappedTreasuryAbi, functionName, blockNumber });
-    const [source, cap, lease, recordedSpent, start, router, window, eth, tokens] = await Promise.all([
+    const [source, cap, ceiling, prices, lease, recordedSpent, start, router, window, eth, tokens] = await Promise.all([
       Promise.all([
         read("capResolver"), read("capName"), read("capNode"), read("capKey"),
         g.maxCapAgeSec ? read("configHash") : null,
         g.maxCapAgeSec ? read("maxCapAge") : null,
       ]),
-      g.maxCapAgeSec ? null : read("capCents"),
+      !g.maxCapAgeSec || g.policyVersion === 2 ? read("capCents") : null,
+      g.policyVersion === 2 ? pub.readContract({ address: a, blockNumber, abi: policyAbi, functionName: "operatorCeilingCents" }) : null,
+      g.policyVersion === 2 ? Promise.allSettled(g.allowedOut.map((token) => pub.readContract({
+        address: a, blockNumber, abi: policyAbi, functionName: "oracleMinimumOutput", args: [1n, token as Address],
+      }))) : null,
       g.maxCapAgeSec ? read("capLease") : null,
       read("spentCentsInWindow"),
       read("windowStart"),
@@ -57,7 +67,7 @@ export function guardReader(pub: PublicClient, g: TreasuryGuardDeployment) {
       || (maxAge !== null && maxAge.toString() !== String(g.maxCapAgeSec))) {
       throw new Error("treasury allowance source differs from the deployment manifest");
     }
-    const effectiveCap = lease?.[1] ?? cap ?? 0n;
+    const effectiveCap = cap ?? lease?.[1] ?? 0n;
     const spent = block.timestamp >= start + window ? 0n : recordedSpent;
     const left = spent >= effectiveCap ? 0n : effectiveCap - spent;
     return {
@@ -67,6 +77,8 @@ export function guardReader(pub: PublicClient, g: TreasuryGuardDeployment) {
       capKey: key,
       router,
       capCents: effectiveCap.toString(),
+      operatorCeilingCents: ceiling?.toString(),
+      pricingReady: prices?.every((result) => result.status === "fulfilled"),
       snapshot: {
         block: blockNumber.toString(),
         timestamp: Number(block.timestamp),

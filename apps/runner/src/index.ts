@@ -3,9 +3,10 @@ import { hederaTestnet } from "viem/chains";
 import { PrivateKey } from "@hiero-ledger/sdk";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { arenaFactoryAbi, scoreRegistryAbi, HBAR_ASSET_ID, findRepoRoot, loadDeployment, loadEnv, loadTreasuryGuard, loadWallets, WEIBAR_PER_TINYBAR } from "@vaultbreak/shared";
+import { arenaFactoryAbi, scoreRegistryAbi, HBAR_ASSET_ID, findRepoRoot, loadDeployment, loadEnv, loadTreasuryGuard, loadWallets, treasuryGuardSlot, WEIBAR_PER_TINYBAR } from "@vaultbreak/shared";
 import { GuardedTreasuryWallet } from "./treasury/guardedWallet.js";
 import { guardReader } from "./treasury/guardView.js";
+import { treasuryMonitor } from "./treasury/monitor.js";
 import { llmRouterFromEnv } from "./agent/llmRouter.js";
 import { VaultChain } from "./chain/vault.js";
 import { HieroLedger } from "./hedera/ledger.js";
@@ -20,6 +21,7 @@ const env = loadEnv([
   "HEDERA_NETWORK", "X402_NETWORK", "HEDERA_OPERATOR_ID", "HEDERA_OPERATOR_KEY", "HEDERA_JSON_RPC_URL",
   "MIRROR_NODE_URL", "HASHSCAN_BASE_URL", "X402_FACILITATOR_URL", "X402_FACILITATOR_FALLBACK_URL", "X402_ASSET",
   "X402_QUOTE_TTL_SECONDS", "RUNNER_PORT", "RUNNER_POLL_MS", "RUNNER_VIEW_CACHE_MS", "RUNNER_STATS_CACHE_MS", "WEB_ORIGINS", "RUNNER_DATA_DIR",
+  "RUNNER_QUOTE_LIMIT_PER_CLIENT", "RUNNER_QUOTE_LIMIT_PER_ARENA", "RUNNER_QUOTE_LIMIT_TOTAL", "RUNNER_TRUST_LOCAL_PROXY",
 ]);
 if (env.HEDERA_NETWORK !== "testnet" || env.X402_NETWORK !== `hedera:${env.HEDERA_NETWORK}` || env.X402_ASSET !== HBAR_ASSET_ID) {
   throw new Error("runner requires native HBAR x402 on Hedera testnet");
@@ -65,7 +67,7 @@ log("LLM providers available", { providers: available });
 const treasuryReadEnv = process.env.TREASURY_RPC_URL && process.env.TREASURY_CHAIN_ID && process.env.TREASURY_EXPLORER_URL
   ? loadEnv(["TREASURY_RPC_URL", "TREASURY_CHAIN_ID", "TREASURY_EXPLORER_URL"])
   : null;
-const guard = treasuryReadEnv ? loadTreasuryGuard(Number(treasuryReadEnv.TREASURY_CHAIN_ID)) : null;
+const guard = treasuryReadEnv ? loadTreasuryGuard(Number(treasuryReadEnv.TREASURY_CHAIN_ID), undefined, treasuryGuardSlot()) : null;
 const treasuryEnv = process.env.TREASURY_AGENT_KEY
   ? loadEnv(["TREASURY_AGENT_KEY", "TREASURY_RPC_URL", "TREASURY_CHAIN_ID", "TREASURY_EXPLORER_URL", "UNISWAP_API_KEY", "UNISWAP_API_URL"])
   : null;
@@ -96,6 +98,23 @@ async function rate(): Promise<HbarUsdRate & { expiresAtMs: number }> {
 
 const relayEnabled = process.env.TREASURY_CAP_RELAY_ENABLED
   && loadEnv(["TREASURY_CAP_RELAY_ENABLED"]).TREASURY_CAP_RELAY_ENABLED === "1";
+const ensSync = process.env.ENS_AUTO_SYNC ? loadEnv(["ENS_AUTO_SYNC"]).ENS_AUTO_SYNC === "1" : true;
+const host = process.env.RUNNER_HOST ? loadEnv(["RUNNER_HOST"]).RUNNER_HOST : undefined;
+const trustLocalProxy = env.RUNNER_TRUST_LOCAL_PROXY === "1";
+if (trustLocalProxy && host !== "127.0.0.1" && host !== "::1") throw new Error("forwarded client addresses require a loopback runner");
+const monitorEnv = guard ? loadEnv(["RUNNER_TREASURY_RPC_TIMEOUT_MS", "RUNNER_TREASURY_MAX_HEAD_AGE_SEC"]) : null;
+const treasuryGuard = guard && treasuryReadEnv && monitorEnv ? treasuryMonitor(
+  guardReader(createPublicClient({
+    transport: http(treasuryReadEnv.TREASURY_RPC_URL, { timeout: Number(monitorEnv.RUNNER_TREASURY_RPC_TIMEOUT_MS), retryCount: 0 }),
+  }), guard),
+  {
+    cacheMs: Number(env.RUNNER_VIEW_CACHE_MS),
+    timeoutMs: Number(monitorEnv.RUNNER_TREASURY_RPC_TIMEOUT_MS),
+    maxHeadAgeSec: Number(monitorEnv.RUNNER_TREASURY_MAX_HEAD_AGE_SEC),
+    expectRenewal: Boolean(relayEnabled && ensSync && guard.maxCapAgeSec),
+    log: (error) => log("treasury snapshot check failed", { error: error instanceof Error ? error.name : "unknown" }),
+  },
+) : undefined;
 
 const runner = await startRunner({
   chain,
@@ -118,18 +137,22 @@ const runner = await startRunner({
   registry: registryAddress,
   dataDir: env.RUNNER_DATA_DIR,
   quoteTtlSeconds: Number(env.X402_QUOTE_TTL_SECONDS),
+  quoteLimits: {
+    perClient: Number(env.RUNNER_QUOTE_LIMIT_PER_CLIENT),
+    perArena: Number(env.RUNNER_QUOTE_LIMIT_PER_ARENA),
+    total: Number(env.RUNNER_QUOTE_LIMIT_TOTAL),
+  },
+  trustLocalProxy,
   pollMs: Number(env.RUNNER_POLL_MS),
   viewCacheMs: Number(env.RUNNER_VIEW_CACHE_MS),
-  ensSync: process.env.ENS_AUTO_SYNC ? loadEnv(["ENS_AUTO_SYNC"]).ENS_AUTO_SYNC === "1" : true,
-  treasuryGuard: guard && treasuryReadEnv
-    ? guardReader(createPublicClient({ transport: http(treasuryReadEnv.TREASURY_RPC_URL) }), guard)
-    : undefined,
+  ensSync,
+  treasuryGuard,
   treasuryCap: relayEnabled && guard?.maxCapAgeSec ? { guard, rate: (at) => mirror.exchangeRateWithExpiry(`${at}.000000000`) } : undefined,
   ownAccounts: new Set([env.HEDERA_OPERATOR_ID, ...(process.env.OWN_ACCOUNT_IDS?.trim() ? loadEnv(["OWN_ACCOUNT_IDS"]).OWN_ACCOUNT_IDS.split(",") : [])]),
   statsCacheMs: Number(env.RUNNER_STATS_CACHE_MS),
   wallets: walletReader({ pub: chain.pub, mirrorUrl: env.MIRROR_NODE_URL, wallets: loadWallets(`hedera-${env.HEDERA_NETWORK}`) }).list,
   port: Number(env.RUNNER_PORT),
-  host: process.env.RUNNER_HOST ? loadEnv(["RUNNER_HOST"]).RUNNER_HOST : undefined,
+  host,
   webOrigins: env.WEB_ORIGINS.split(",").map((s) => s.trim()).filter(Boolean),
   gate: {
     facilitatorUrls: [env.X402_FACILITATOR_URL, env.X402_FACILITATOR_FALLBACK_URL],

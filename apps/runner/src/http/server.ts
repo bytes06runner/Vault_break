@@ -10,7 +10,7 @@ import { normalizePaymentId, paymentIntent } from "../hedera/paymentIntent.js";
 import type { PaymentIntake } from "../paymentIntake.js";
 import type { HbarUsdRate, TopicReader } from "../hedera/mirror.js";
 import type { ArenaQueues, ArenaRef, AttemptEvent } from "../pipeline.js";
-import type { QuoteBook } from "../quotes.js";
+import { QuoteCapacityError, type QuoteBook } from "../quotes.js";
 import { requestContext } from "./paymentGate.js";
 import type { WalletView } from "../wallets.js";
 import type { GuardView } from "../treasury/guardView.js";
@@ -47,6 +47,12 @@ export interface ServerDeps {
   statsCacheMs: number;
   /** The treasury guard (CappedTreasury) on the treasury chain, if one is deployed. */
   treasuryGuard?: () => Promise<GuardView>;
+  treasuryReadiness?: () => Promise<{
+    checks: Record<string, boolean>;
+    block: string | null;
+    leaseState: NonNullable<GuardView["lease"]>["state"] | null;
+  }>;
+  trustLocalProxy?: boolean;
   log: (msg: string, extra?: Record<string, unknown>) => void;
 }
 
@@ -98,6 +104,7 @@ const PAYER_LOOKUP_DELAY_MS = 500;
 export function createServer(d: ServerDeps): Express {
   const app = express();
   app.disable("x-powered-by");
+  if (d.trustLocalProxy) app.set("trust proxy", "loopback");
   app.use(express.json({ limit: "64kb" }));
 
   app.use((req, res, next) => {
@@ -108,7 +115,7 @@ export function createServer(d: ServerDeps): Express {
       // @x402/fetch adds an "Access-Control-Expose-Headers" REQUEST header on its paid retry, so the
       // browser's preflight asks for it; without it here the signed payment never leaves the page.
       res.set("access-control-allow-headers", "content-type, payment-signature, x-payment, access-control-expose-headers");
-      res.set("access-control-expose-headers", "payment-required, payment-response, x-payment-response");
+      res.set("access-control-expose-headers", "payment-required, payment-response, x-payment-response, retry-after");
       res.set("access-control-allow-methods", "GET, POST, OPTIONS");
     }
     if (req.method === "OPTIONS") return void res.sendStatus(204);
@@ -127,6 +134,16 @@ export function createServer(d: ServerDeps): Express {
     state.catch(() => viewCache.delete(ref.arenaId));
     return state;
   };
+  // Concurrent quote requests can share an RPC read while it is in flight. A subsequent
+  // request gets new chain state even if the public page view is cached.
+  const quoteReads = new Map<number, Promise<VaultState>>();
+  function readForQuote(ref: ArenaRef): Promise<VaultState> {
+    const pending = quoteReads.get(ref.arenaId);
+    if (pending) return pending;
+    const read = d.chain.readVault(ref.vault).finally(() => quoteReads.delete(ref.arenaId));
+    quoteReads.set(ref.arenaId, read);
+    return read;
+  }
 
   const view = async (ref: ArenaRef) => {
     const s = await readForView(ref);
@@ -146,6 +163,12 @@ export function createServer(d: ServerDeps): Express {
     const checks = await d.readiness?.() ?? {};
     const ok = Object.keys(checks).length > 0 && Object.values(checks).every(Boolean);
     send(res, ok ? 200 : 503, { ok, checks }, { "cache-control": "no-store" });
+  });
+  app.get("/ready/treasury", async (_req, res) => {
+    if (!d.treasuryReadiness) return send(res, 404, { error: "no_treasury_guard" }, { "cache-control": "no-store" });
+    const report = await d.treasuryReadiness();
+    const ok = Object.values(report.checks).every(Boolean);
+    send(res, ok ? 200 : 503, { ok, ...report }, { "cache-control": "no-store" });
   });
   app.get("/info", (_req, res) => send(res, 200, d.publicInfo));
 
@@ -201,7 +224,7 @@ export function createServer(d: ServerDeps): Express {
     try {
       send(res, 200, await d.treasuryGuard());
     } catch (e) {
-      d.log("treasury guard read failed", { error: String(e) });
+      d.log("treasury guard read failed", { error: e instanceof Error ? e.name : "unknown" });
       send(res, 502, { error: "chain_unavailable" });
     }
   });
@@ -272,10 +295,21 @@ export function createServer(d: ServerDeps): Express {
   app.post("/arenas/:arenaId/quote", async (req, res) => {
     const ref = d.arenaOf(Number(req.params.arenaId));
     if (!ref) return send(res, 404, { error: "unknown_arena" });
-    const s: VaultState = await d.chain.readVault(ref.vault);
-    if (s.status !== "open") return send(res, 409, { error: "arena_not_open", status: s.status });
-    const q = d.quotes.reserve(ref.arenaId, s, d.queues.size(ref.arenaId));
-    send(res, 200, { quoteId: q.id, amount: q.amount, potBps: s.potBps, slot: q.slot, expiresAt: q.expiresAt, ...d.publicInfo.payment as object });
+    const client = req.ip ?? req.socket.remoteAddress ?? "unknown";
+    const headers = { "cache-control": "no-store" };
+    try {
+      d.quotes.checkAdmission(ref.arenaId, client);
+      const s = await readForQuote(ref);
+      if (s.status !== "open") return send(res, 409, { error: "arena_not_open", status: s.status }, headers);
+      const q = d.quotes.reserve(ref.arenaId, s, d.queues.size(ref.arenaId), client);
+      send(res, 200, { quoteId: q.id, amount: q.amount, potBps: s.potBps, slot: q.slot, expiresAt: q.expiresAt, ...d.publicInfo.payment as object }, headers);
+    } catch (e) {
+      if (e instanceof QuoteCapacityError) {
+        return send(res, 429, { error: "quote_capacity_reached" }, { ...headers, "retry-after": String(e.retryAfterSeconds) });
+      }
+      d.log("quote chain read failed", { arenaId: ref.arenaId, error: e instanceof Error ? e.name : "unknown" });
+      send(res, 503, { error: "chain_unavailable" }, headers);
+    }
   });
 
   app.get("/arenas/:arenaId/attempts/:quoteId", (req, res) => {

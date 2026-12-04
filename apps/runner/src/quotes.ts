@@ -20,11 +20,24 @@ export interface Quote {
   amount: bigint; // tinybars
   expiresAt: number; // ms epoch
   state: "reserved" | "paying" | "paid";
+  client?: string;
 }
 
 export interface ChainFeeState extends FeeCurveParams {
   attemptCount: number;
   nextFee: bigint;
+}
+
+export interface QuoteLimits {
+  perClient: number;
+  perArena: number;
+  total: number;
+}
+
+export class QuoteCapacityError extends Error {
+  constructor(readonly retryAfterSeconds: number) {
+    super("quote capacity reached");
+  }
 }
 
 export class QuoteBook {
@@ -33,15 +46,35 @@ export class QuoteBook {
   constructor(
     private readonly ttlMs: number,
     private readonly now: () => number = Date.now,
+    private readonly limits?: QuoteLimits,
   ) {
     if (ttlMs <= 0) throw new Error("quote TTL must be > 0");
+    if (limits && (!Object.values(limits).every((n) => Number.isSafeInteger(n) && n > 0)
+      || limits.perClient > limits.perArena || limits.perArena > limits.total)) {
+      throw new Error("quote limits must be positive integers ordered per client <= per arena <= total");
+    }
+  }
+
+  /** Check again at reservation time because checking the chain is asynchronous. */
+  checkAdmission(arenaId: number, client?: string): number {
+    this.expire();
+    let arenaCount = 0;
+    let clientCount = 0;
+    for (const quote of this.quotes.values()) {
+      if (quote.arenaId === arenaId) arenaCount++;
+      if (client !== undefined && quote.client === client) clientCount++;
+    }
+    if (this.limits && (this.quotes.size >= this.limits.total || arenaCount >= this.limits.perArena
+      || clientCount >= this.limits.perClient)) {
+      throw new QuoteCapacityError(Math.ceil(this.ttlMs / 1000));
+    }
+    return arenaCount;
   }
 
   /** `queued` = attempts already paid and waiting to be processed for this arena. */
-  reserve(arenaId: number, chain: ChainFeeState, queued: number): Quote {
-    this.expire();
+  reserve(arenaId: number, chain: ChainFeeState, queued: number, client?: string): Quote {
     // Every quote not yet in the queue holds its slot, including ones being paid right now.
-    const live = [...this.quotes.values()].filter((q) => q.arenaId === arenaId).length;
+    const live = this.checkAdmission(arenaId, client);
     const slot = chain.attemptCount + queued + live;
     let amount = chain.nextFee;
     for (let i = chain.attemptCount; i < slot; i++) amount = nextFee(amount, chain);
@@ -52,6 +85,7 @@ export class QuoteBook {
       amount,
       expiresAt: this.now() + this.ttlMs,
       state: "reserved",
+      client,
     };
     this.quotes.set(q.id, q);
     return q;

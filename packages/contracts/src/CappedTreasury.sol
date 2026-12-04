@@ -32,7 +32,7 @@ interface ITextResolver {
 ///      window, 3) forwards the Trading API's calldata only to the allowlisted router, 4) checks that an
 ///      allowed output token actually arrived here and the ETH spent is exactly what was declared.
 contract CappedTreasury is ReentrancyGuard {
-    uint256 private constant BPS = 10_000;
+    uint256 internal constant BPS = 10_000;
 
     address public owner;
     address public agent;
@@ -122,6 +122,7 @@ contract CappedTreasury is ReentrancyGuard {
     /// @notice Effective allowance in US cents.
     function capCents() public view returns (uint256 cents) {
         (, cents,,,) = capLease();
+        return _effectiveCap(cents);
     }
 
     /// @notice Status, effective allowance, source timestamps and Hedera block number.
@@ -155,6 +156,10 @@ contract CappedTreasury is ReentrancyGuard {
         return (CapStatus.Active, uint128(fields), observedAt, expiresAt, sourceBlock);
     }
 
+    function _effectiveCap(uint256 bounty) internal view virtual returns (uint256) {
+        return bounty;
+    }
+
     /// @notice What the agent may still swap in this window, in US cents.
     function remainingCents() public view returns (uint256) {
         uint256 cap = capCents();
@@ -164,11 +169,16 @@ contract CappedTreasury is ReentrancyGuard {
 
     /// @notice US cents for an amount of ETH (wei), at the Chainlink price. Reverts on a stale price.
     function ethToCents(uint256 weiAmount) public view returns (uint256) {
-        (, int256 answer,, uint256 updatedAt,) = ethUsd.latestRoundData();
-        if (answer <= 0 || updatedAt == 0 || updatedAt > block.timestamp || block.timestamp - updatedAt > maxPriceAge) revert StalePrice(updatedAt);
+        uint256 answer = _freshPrice(ethUsd, maxPriceAge);
         uint8 dec = ethUsd.decimals();
         // Round up so every positive swap consumes at least one cent.
-        return Math.mulDiv(weiAmount, uint256(answer), 10 ** (16 + uint256(dec)), Math.Rounding.Ceil);
+        return Math.mulDiv(weiAmount, answer, 10 ** (16 + uint256(dec)), Math.Rounding.Ceil);
+    }
+
+    function _freshPrice(IAggregatorV3 feed, uint256 maxAge) internal view returns (uint256) {
+        (, int256 answer,, uint256 updatedAt,) = feed.latestRoundData();
+        if (answer <= 0 || updatedAt == 0 || updatedAt > block.timestamp || block.timestamp - updatedAt > maxAge) revert StalePrice(updatedAt);
+        return uint256(answer);
     }
 
     /// @notice Swap `ethIn` wei of the treasury's ETH through the router with Trading API calldata.
@@ -184,11 +194,16 @@ contract CappedTreasury is ReentrancyGuard {
         if (msg.sender != agent) revert NotAgent();
         if (!allowedOut[tokenOut]) revert BadParams("token out not allowed");
         if (ethIn == 0 || ethIn > address(this).balance) revert BadParams("eth in");
-        if (minOut == 0 || minOut < (minOutOracle * minOutBps) / BPS) revert BadParams("minOut");
+        uint256 requiredOut = _minimumOutput(ethIn, tokenOut, minOut, minOutOracle);
 
         (uint256 cents, uint256 cap) = _charge(ethIn);
-        amountOut = _execute(ethIn, routerCalldata, tokenOut, minOut);
+        amountOut = _execute(ethIn, routerCalldata, tokenOut, requiredOut);
         emit Swapped(ethIn, cents, tokenOut, amountOut, spentCentsInWindow, cap);
+    }
+
+    function _minimumOutput(uint256, address, uint256 minOut, uint256 minOutOracle) internal view virtual returns (uint256) {
+        if (minOut == 0 || minOut < (minOutOracle * minOutBps) / BPS) revert BadParams("minOut");
+        return minOut;
     }
 
     /// @dev Values the swap at the oracle price and books it against the ENS limit for this window.
@@ -200,6 +215,7 @@ contract CappedTreasury is ReentrancyGuard {
         CapStatus status;
         (status, cap,,,) = capLease();
         if (status != CapStatus.Active) revert CapInactive(status);
+        cap = _effectiveCap(cap);
         cents = ethToCents(ethIn);
         uint256 left = spentCentsInWindow >= cap ? 0 : cap - spentCentsInWindow;
         if (cents > left) revert OverCap(cents, left);

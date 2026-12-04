@@ -115,15 +115,26 @@ export const treasuryGuardSchema = z.object({
   minOutBps: z.number().int(),
   windowSec: z.number().int().positive(),
   maxCapAgeSec: z.number().int().positive().optional(),
+  policyVersion: z.union([z.literal(1), z.literal(2)]).optional(),
   blockNumber: z.number().int().nonnegative(),
 });
 export type TreasuryGuardDeployment = z.infer<typeof treasuryGuardSchema>;
 
 /** The treasury guard on a chain, or null if none was deployed there. */
-export function loadTreasuryGuard(chainId: number, repoRoot: string = findRepoRoot()): TreasuryGuardDeployment | null {
-  const file = join(repoRoot, "deployments", `evm-${chainId}.treasury-guard.json`);
+export function loadTreasuryGuard(
+  chainId: number,
+  repoRoot: string = findRepoRoot(),
+  slot: "baseline" | "v2" = "baseline",
+): TreasuryGuardDeployment | null {
+  const suffix = slot === "v2" ? "-v2" : "";
+  const file = join(repoRoot, "deployments", `evm-${chainId}.treasury-guard${suffix}.json`);
+  if (slot === "v2" && !existsSync(file)) throw new Error("the selected v2 treasury manifest is missing");
   if (!existsSync(file)) return null;
-  return treasuryGuardSchema.parse(JSON.parse(readFileSync(file, "utf8")));
+  const guard = treasuryGuardSchema.parse(JSON.parse(readFileSync(file, "utf8")));
+  if (guard.chainId !== chainId || (slot === "v2" && (guard.policyVersion !== 2 || !guard.maxCapAgeSec))) {
+    throw new Error("treasury manifest does not match the selected chain and policy");
+  }
+  return guard;
 }
 
 /** deployments/<network>.erc8004.json, written only by the runner's `erc8004` script. */

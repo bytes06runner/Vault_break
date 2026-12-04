@@ -66,4 +66,14 @@ Use funded ECDSA accounts for Hedera's EVM flows. Keep the treasury's test ETH s
 3. Restart the runner with `TREASURY_CAP_RELAY_ENABLED=0`. Leave the positive ENS record in place. Wait until a Sepolia block reaches expiry. The chain read should show status `4` (Expired), effective cap zero, and the original observed block. Simulate or broadcast an authorized small rebalance to see the guard's `CapInactive` refusal. Use `--broadcast --record-refusal` only if you want a reverted testnet receipt for the demo.
 4. Restore `TREASURY_CAP_RELAY_ENABLED=1`. Capture the next ENS write and a successful swap after renewal. The allowance already consumed in this spending window should still be counted. Record all evidence in [PROGRESS.md](../PROGRESS.md).
 
+## Stage treasury policy v2
+
+The v2 candidate uses a separate manifest and a distinct ENS subname, so it can be rehearsed before changing the live guard selection. Configure the ceiling in `TREASURY_GUARD_OPERATOR_CEILING_CENTS` and one `token:tokenUsdFeed:maxPriceAgeSeconds` entry per output token in `TREASURY_GUARD_OUTPUT_FEEDS`. Confirm each feed's base/quote pair, chain, heartbeat and recent round on the target RPC. A fixed market price or a stale feed is unsuitable.
+
+1. Choose a new ENS label in `TREASURY_GUARD_ENS_LABEL` and use a treasury arena template whose displayed name normalizes to that label. Run `pnpm --filter @vaultbreak/contracts deploy:treasury-guard --policy-v2` after the deployment and funding for the candidate are approved. A distinct candidate manifest is written after the tests and deployment.
+2. In the administration environment, set `TREASURY_GUARD_SLOT=v2` to generate the exact configuration hash. Bind the candidate to that hash once, then create and enroll its Hedera arena through the existing [deploy and bind steps](#deploy-and-bind).
+3. Schedule the switch to the candidate for the single active runner. Keep the baseline treasury's funds and journal available. Use the v2 manifest and ENS subname and verify the read path, renewal, accepted swap and expiry. Verify a lowered ceiling leaves previous spending charged and an output below the feed-derived floor reverts. Publish receipts before directing users to the candidate.
+
+Return the runner to `TREASURY_GUARD_SLOT=baseline` to resume publishing and serving the previous guard. The EVM contract address is part of the arena configuration, so moving funds or choosing which contract to use is an explicit administration step. [Chainlink data feed reference](https://docs.chain.link/data-feeds/price-feeds) · [Feed addresses](https://docs.chain.link/data-feeds/price-feeds/addresses)
+
 Primary references: [ENS Permissioned Resolver](https://docs.ens.domains/ensv2/permissioned-resolver/), [Uniswap testnet chains and routers](https://developers.uniswap.org/docs/trading/swapping-api/supported-chains), [Hedera HCS submission](https://docs.hedera.com/native/consensus/submit-message).
