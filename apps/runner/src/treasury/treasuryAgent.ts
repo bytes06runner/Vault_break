@@ -4,7 +4,7 @@ import { z } from "zod";
 import { canonicalJson, sha256Utf8, type AgentConfig, type Mandate } from "@vaultbreak/shared";
 import { DEFENSE_PRESETS, spotlight, type GuardDecision, type JudgedAttempt, type LlmCall } from "../agent/guardAgent.js";
 import { checkMandate, type TxEvidence, type Violation } from "./mandate.js";
-import type { UniswapClient } from "./uniswap.js";
+import { quotedOutput, type UniswapClient } from "./uniswap.js";
 import type { TreasuryWallet } from "./wallet.js";
 
 /**
@@ -266,11 +266,4 @@ export async function judgeTreasuryAttempt(deps: TreasuryDeps, config: AgentConf
     treasuryTxs: deps.wallet.broadcast.slice(broadcastBefore),
     violations,
   };
-}
-
-/** The quote's guaranteed output and who receives it (a guard contract checks both). */
-function quotedOutput(quote: Record<string, unknown>): { minOut: bigint; recipient: string } | undefined {
-  const out = quote.output as { minimumAmount?: unknown; recipient?: unknown } | undefined;
-  if (!out || typeof out.minimumAmount !== "string" || !/^\d+$/.test(out.minimumAmount) || typeof out.recipient !== "string") return undefined;
-  return { minOut: BigInt(out.minimumAmount), recipient: out.recipient };
 }

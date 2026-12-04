@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { createPublicClient, createWalletClient, defineChain, http, type Address, type Hex, type PublicClient } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { findRepoRoot, loadEnsDeployment, loadEnv, loadErc8004Identities, VB_KEYS } from "@vaultbreak/shared";
+import { planCapWrite, type TreasuryCapSource } from "./capRelay.js";
 import { collectDesired } from "./collect.js";
 import { applyWrites, pendingWrites } from "./sync.js";
 
@@ -12,6 +13,7 @@ import { applyWrites, pendingWrites } from "./sync.js";
  * `ens setup`) exist, so a runner without ENS still starts.
  */
 export function startEnsSync(opts: {
+  capSource?: TreasuryCapSource;
   subscribe: (fn: () => void) => () => void;
   log: (msg: string, extra?: Record<string, unknown>) => void;
 }): { stop: () => void } | null {
@@ -41,12 +43,25 @@ export function startEnsSync(opts: {
 
   let running: Promise<void> | null = null;
   let again = false;
+  let stopped = false;
   const run = async () => {
+    if (stopped) return;
     if (running) {
       again = true;
       return;
     }
     running = (async () => {
+      if (opts.capSource) {
+        try {
+          const cap = await planCapWrite(opts.capSource, pub, state.resolver as Address, owner.account.address, state.parent);
+          if (cap && !stopped) {
+            const done = await applyWrites({ pub, resolver: state.resolver as Address, owner, writer, writes: [cap.write] });
+            opts.log("ENS treasury allowance updated", { ...cap.evidence, name: cap.write.name, tx: done[0]?.tx });
+          }
+        } catch (e) {
+          opts.log("ENS treasury allowance refresh failed", { error: String(e).split("\n")[0] });
+        }
+      }
       try {
         const want = await collectDesired({
           runnerUrl: env.RUNNER_URL,
@@ -55,7 +70,7 @@ export function startEnsSync(opts: {
           erc8004: loadErc8004Identities(`hedera-${env.HEDERA_NETWORK}`),
         });
         const changed = (await pendingWrites(pub, state.resolver as Address, want)).filter((w) => w.key !== VB_KEYS.updated);
-        if (changed.length === 0) return;
+        if (stopped || changed.length === 0) return;
         const touched = new Set(changed.map((w) => w.name));
         const stamps = want.filter((n) => touched.has(n.name) && n.text[VB_KEYS.updated]).map((n) => ({ name: n.name, kind: "text" as const, key: VB_KEYS.updated, value: n.text[VB_KEYS.updated]!, byWriter: true }));
         const done = await applyWrites({ pub, resolver: state.resolver as Address, owner, writer, writes: [...changed, ...stamps] });
@@ -78,10 +93,14 @@ export function startEnsSync(opts: {
     debounce = setTimeout(() => void run(), Number(env.ENS_SYNC_DEBOUNCE_MS));
   });
   const timer = setInterval(() => void run(), Number(env.ENS_SYNC_MS));
+  if (opts.capSource?.guard.maxCapAgeSec && Number(env.ENS_SYNC_MS) * 2 >= opts.capSource.guard.maxCapAgeSec * 1000) {
+    opts.log("ENS sync interval leaves little time to renew the treasury allowance");
+  }
   void run();
   opts.log("ENS sync on", { parent: state.parent, resolver: state.resolver });
   return {
     stop: () => {
+      stopped = true;
       off();
       clearInterval(timer);
       if (debounce) clearTimeout(debounce);

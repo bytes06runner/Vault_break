@@ -69,6 +69,7 @@ interface NamesState {
   resolverTx?: string;
   registerTx?: string;
   grantTxs?: string[];
+  grantedKeys?: string[];
   updatedAt: string;
 }
 const loadState = (): NamesState | null => (existsSync(stateFile) ? (JSON.parse(readFileSync(stateFile, "utf8")) as NamesState) : null);
@@ -139,16 +140,22 @@ async function setup() {
   }
 
   // 3. The writer may set only the live-number keys (ENSv2 per-key setter roles).
-  if (writer.address.toLowerCase() !== owner.address.toLowerCase() && !(state.grantTxs?.length)) {
-    const grantTxs: string[] = [];
+  if (state.writer.toLowerCase() !== writer.address.toLowerCase()) {
+    throw new Error("ENS_WRITER_KEY differs from the writer in the names manifest");
+  }
+  if (writer.address.toLowerCase() !== owner.address.toLowerCase()) {
+    const grantedKeys = [...(state.grantedKeys ?? [])];
+    const grantTxs = [...(state.grantTxs ?? [])];
     for (const key of WRITER_KEYS) {
+      if (grantedKeys.includes(key)) continue;
       const setter = encodeFunctionData({ abi: ensPermissionedResolverImplAbi, functionName: "setText", args: ["0x", key, ""] });
       const h = await ownerClient.writeContract({ address: resolver, abi: ensPermissionedResolverImplAbi, functionName: "grantSetterRoles", args: [setter, writer.address] });
       await wait(h, `writer may set ${key}`);
+      grantedKeys.push(key);
       grantTxs.push(h);
+      state = { ...state, grantTxs, grantedKeys };
+      saveState(state);
     }
-    state = { ...state, grantTxs };
-    saveState(state);
   }
   console.log(`setup done: ${parent}, resolver ${resolver}. State in ${stateFile}`);
 }

@@ -14,6 +14,7 @@ import { ArenaQueues, recoverPending, type ArenaRef, type AttemptEvent, type Pip
 import { QuoteBook } from "./quotes.js";
 import type { WalletView } from "./wallets.js";
 import type { GuardView } from "./treasury/guardView.js";
+import type { TreasuryCapSource } from "./ens/capRelay.js";
 import { startEnsSync } from "./ens/runnerSync.js";
 
 /**
@@ -49,6 +50,7 @@ export interface RunnerConfig {
   viewCacheMs: number;
   /** Keep agent ENS names in step with the chain (only the real runner turns this on). */
   ensSync?: boolean;
+  treasuryCap?: Pick<TreasuryCapSource, "guard" | "rate">;
   /** Accounts Vaultbreak controls (counted as ours in /stats) and how long /stats is cached. */
   ownAccounts?: Set<string>;
   statsCacheMs?: number;
@@ -170,8 +172,20 @@ export async function startRunner(cfg: RunnerConfig): Promise<{ server: Server; 
     log: cfg.log,
   });
   const server = app.listen(cfg.port, () => cfg.log("runner listening", { port: cfg.port }));
+  const treasuryCap = cfg.treasuryCap;
   const ens = cfg.ensSync
     ? startEnsSync({
+        capSource: treasuryCap && {
+          ...treasuryCap,
+          hedera: cfg.chain.pub,
+          registry: cfg.registry,
+          enrolled: (vault, hash) => {
+            if (![...arenas.values()].some((a) => a.vault.toLowerCase() === vault.toLowerCase())) return false;
+            const mandate = configs.get(hash)?.mandate;
+            return mandate?.chainId === treasuryCap.guard.chainId
+              && mandate.treasury.toLowerCase() === treasuryCap.guard.address.toLowerCase();
+          },
+        },
         subscribe: (fn) => {
           listeners.add(fn);
           return () => void listeners.delete(fn);

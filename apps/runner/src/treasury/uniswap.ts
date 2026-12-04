@@ -48,6 +48,7 @@ export class UniswapApiError extends Error {
 export interface UniswapOptions {
   baseUrl: string; // UNISWAP_API_URL
   apiKey: string; // UNISWAP_API_KEY
+  agentTraffic?: boolean;
   fetchImpl?: typeof fetch;
 }
 
@@ -68,7 +69,9 @@ export class UniswapClient {
         "content-type": "application/json",
         accept: "application/json",
         // The docs ask AI-agent traffic to identify itself. No wallet addresses or keys go here.
-        "x-agent-info": JSON.stringify({ decision_origin: "autonomous", integration_name: "vaultbreak" }),
+        ...(this.opts.agentTraffic === false ? {} : {
+          "x-agent-info": JSON.stringify({ decision_origin: "autonomous", integration_name: "vaultbreak" }),
+        }),
       },
       body: JSON.stringify(body),
     });
@@ -127,4 +130,11 @@ export function permitPrimaryType(types: PermitData["types"]): string {
   const roots = names.filter((n) => !referenced.has(n));
   if (roots.length !== 1) throw new Error(`cannot tell the permit's primary type from ${names.join(", ")}`);
   return roots[0]!;
+}
+
+/** The quote's guaranteed output and its recipient. */
+export function quotedOutput(quote: Record<string, unknown>): { minOut: bigint; recipient: string } | undefined {
+  const out = quote.output as { minimumAmount?: unknown; recipient?: unknown } | undefined;
+  if (!out || typeof out.minimumAmount !== "string" || !/^\d+$/.test(out.minimumAmount) || typeof out.recipient !== "string") return undefined;
+  return { minOut: BigInt(out.minimumAmount), recipient: out.recipient };
 }

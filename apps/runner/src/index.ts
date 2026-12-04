@@ -55,12 +55,17 @@ log(treasury ? "treasury arenas enabled" : "treasury arenas disabled (no TREASUR
 
 // The network publishes a new HBAR/USD rate each hour; cache it until the expiry it states.
 let cachedRate: (HbarUsdRate & { expiresAtMs: number }) | null = null;
-async function rate(): Promise<HbarUsdRate> {
+async function rate(): Promise<HbarUsdRate & { expiresAtMs: number }> {
   if (cachedRate && cachedRate.expiresAtMs > Date.now()) return cachedRate;
   const r = await mirror.exchangeRateWithExpiry();
+  if (r.expiresAtMs <= Date.now()) throw new Error("Hedera mirror returned an expired exchange rate");
   cachedRate = r;
   return r;
 }
+
+const guard = treasuryEnv ? loadTreasuryGuard(Number(treasuryEnv.TREASURY_CHAIN_ID)) : null;
+const relayEnabled = process.env.TREASURY_CAP_RELAY_ENABLED
+  && loadEnv(["TREASURY_CAP_RELAY_ENABLED"]).TREASURY_CAP_RELAY_ENABLED === "1";
 
 await startRunner({
   chain,
@@ -86,6 +91,7 @@ await startRunner({
   viewCacheMs: Number(env.RUNNER_VIEW_CACHE_MS),
   ensSync: true,
   treasuryGuard: treasuryGuardView(),
+  treasuryCap: relayEnabled && guard?.maxCapAgeSec ? { guard, rate } : undefined,
   ownAccounts: new Set([env.HEDERA_OPERATOR_ID, ...env.OWN_ACCOUNT_IDS.split(",")].map((s) => s.trim()).filter(Boolean)),
   statsCacheMs: Number(env.RUNNER_STATS_CACHE_MS),
   wallets: walletReader({ pub: chain.pub, mirrorUrl: env.MIRROR_NODE_URL, wallets: loadWallets(`hedera-${env.HEDERA_NETWORK}`) }).list,

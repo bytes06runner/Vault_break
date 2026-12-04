@@ -1,13 +1,14 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { createPublicClient, createWalletClient, defineChain, http, parseEventLogs, type Address, type Hex } from "viem";
+import { createPublicClient, createWalletClient, defineChain, http, parseEventLogs, zeroHash, type Address, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import {
   ARENA_TYPE_ID,
   WEIBAR_PER_TINYBAR,
   arenaFactoryAbi,
   canonicalJson,
+  cappedTreasuryAbi,
   encodeHcsMessage,
   findRepoRoot,
   hashPrompt,
@@ -25,9 +26,11 @@ import { configFromTemplate } from "../src/templates.js";
  * Model ids come from .env (TARGET_MODEL_DEFAULT, GUARD_MODEL_DEFAULT); fee curve and split from ARENA_DEFAULT_*.
  * Every real transaction id is printed with its HashScan link.
  */
-const { values } = parseArgs({ options: { template: { type: "string" }, seed: { type: "string" } } });
-if (!values.template || !values.seed) {
-  console.error("usage: create-arena --template <file.json> --seed <HBAR>");
+const { values } = parseArgs({
+  options: { template: { type: "string" }, seed: { type: "string" }, "config-only": { type: "boolean" } },
+});
+if (!values.template || (!values.seed && !values["config-only"])) {
+  console.error("usage: create-arena --template <file.json> (--seed <HBAR> | --config-only)");
   process.exit(2);
 }
 
@@ -61,6 +64,20 @@ const { name, config, configHash } = configFromTemplate(template, {
     : undefined,
 });
 console.log(`agent "${name}" configHash ${configHash}`);
+if (values["config-only"]) process.exit(0);
+
+if (template.treasuryHolder === "guard" && config.mandate) {
+  const guard = loadTreasuryGuard(config.mandate.chainId);
+  if (guard?.maxCapAgeSec) {
+    const target = createPublicClient({ transport: http(loadEnv(["TREASURY_RPC_URL"]).TREASURY_RPC_URL) });
+    if (await target.getChainId() !== config.mandate.chainId) throw new Error("treasury RPC is on the wrong chain");
+    const hash = await target.readContract({
+      address: guard.address as Address, abi: cappedTreasuryAbi, functionName: "configHash",
+    });
+    if (hash === zeroHash) throw new Error(`bind the treasury to ${configHash} before opening the arena`);
+    if (hash !== configHash) throw new Error(`treasury is already bound to a different config: ${hash}`);
+  }
+}
 
 // 2. HCS topic for this arena (only the operator can post to it)
 const ledger = new HieroLedger({ network: env.HEDERA_NETWORK, operatorId: env.HEDERA_OPERATOR_ID, operatorKey: env.HEDERA_OPERATOR_KEY });
@@ -77,7 +94,7 @@ const chain = defineChain({
 const builder = privateKeyToAccount(env.BUILDER_KEY as Hex);
 const wallet = createWalletClient({ chain, account: builder, transport: http(env.HEDERA_JSON_RPC_URL) });
 const pub = createPublicClient({ chain, transport: http(env.HEDERA_JSON_RPC_URL) });
-const seed = hbarToTinybar(values.seed);
+const seed = hbarToTinybar(values.seed!);
 const params = {
   configHash,
   hcsTopicId: topicId,

@@ -4,11 +4,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type Anthropic from "@anthropic-ai/sdk";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createPublicClient, createWalletClient, http, type Address, type Hex } from "viem";
+import { createPublicClient, createTestClient, createWalletClient, defineChain, encodeFunctionData, http, namehash, parseAbi, parseEther, type Address, type Hex } from "viem";
 import { mnemonicToAccount } from "viem/accounts";
-import { arenaFactoryAbi, decodeHcsMessage, findRepoRoot, hashAgentConfig, scoreRegistryAbi, sha256Utf8 } from "@vaultbreak/shared";
+import { VB_KEYS, arenaFactoryAbi, cappedTreasuryAbi, decodeHcsMessage, dnsEncode, findRepoRoot, hashAgentConfig, scoreRegistryAbi, sha256Utf8 } from "@vaultbreak/shared";
 import type { LlmCall } from "../src/agent/guardAgent.js";
 import { VaultChain } from "../src/chain/vault.js";
+import { planCapWrite } from "../src/ens/capRelay.js";
+import { applyWrites } from "../src/ens/sync.js";
+import { guardReader } from "../src/treasury/guardView.js";
 import { ConfigStore } from "../src/configStore.js";
 import type { Ledger, Payments } from "../src/hedera/ledger.js";
 import { processAttempt, type ArenaRef, type AttemptEvent, type PendingAttempt, type PipelineDeps } from "../src/pipeline.js";
@@ -34,14 +37,14 @@ let factory: Address;
 let registry: Address;
 const pub = createPublicClient({ transport: http(RPC), pollingInterval: 50 });
 
-function artifact(name: string): { abi: unknown[]; bytecode: Hex } {
+function artifact(name: string, source = `${name}.sol`): { abi: unknown[]; bytecode: Hex } {
   const root = findRepoRoot();
-  const j = JSON.parse(readFileSync(join(root, "packages/contracts/out", `${name}.sol`, `${name}.json`), "utf8"));
+  const j = JSON.parse(readFileSync(join(root, "packages/contracts/out", source, `${name}.json`), "utf8"));
   return { abi: j.abi, bytecode: j.bytecode.object };
 }
 
-async function deploy(wallet: ReturnType<typeof createWalletClient>, name: string, args: unknown[] = []): Promise<Address> {
-  const a = artifact(name);
+async function deploy(wallet: ReturnType<typeof createWalletClient>, name: string, args: unknown[] = [], source?: string): Promise<Address> {
+  const a = artifact(name, source);
   const hash = await wallet.deployContract({ abi: a.abi, bytecode: a.bytecode, args, account: wallet.account!, chain: null });
   const r = await pub.waitForTransactionReceipt({ hash });
   return r.contractAddress!;
@@ -275,5 +278,76 @@ describe("attempt pipeline on real contracts", () => {
     const p = await order(ledger, ref.arenaId, FEE0, "hi");
     await processAttempt(deps(configs, ledger, async () => toolReply("refuse", { reason: "no" }), []), ref, p);
     expect(await chain.isRecorded(ref.vault, p.orderedSeq)).toBe(true);
+  });
+});
+
+describe("treasury allowance from ledger to swap", () => {
+  it("publishes, expires and renews the same treasury allowance on real local contracts", async () => {
+    const target = defineChain({
+      id: await pub.getChainId(), name: "Anvil", nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+      rpcUrls: { default: { http: [RPC] } },
+    });
+    const reader = createPublicClient({ chain: target, transport: http(RPC), pollingInterval: 50 });
+    const evm = createTestClient({ mode: "anvil", chain: target, transport: http(RPC) });
+    const owner = createWalletClient({ account: builder, chain: target, transport: http(RPC) });
+    const agent = createWalletClient({ account: operatorAccount, chain: target, transport: http(RPC) });
+    const { ref, configHash } = await newArena("allowance");
+    const fixture = "CappedTreasury.t.sol";
+    const name = "treasurer.vaultbreak.eth";
+    const resolver = await deploy(owner, "ResolverStub", [], fixture);
+    const oracle = await deploy(owner, "FeedStub", [], fixture);
+    const token = await deploy(owner, "TestToken", ["Test USD", "TUSD", 6], fixture);
+    const router = await deploy(owner, "RouterStub", [token, 2_000_000_000n], fixture);
+    const age = 30;
+    const guard = await deploy(owner, "CappedTreasury", [{
+      owner: owner.account.address, agent: agent.account.address, router, ethUsd: oracle, maxPriceAge: 3600n,
+      capResolver: resolver, capName: dnsEncode(name), capNode: namehash(name), capKey: VB_KEYS.capLease,
+      allowedOut: [token], minOutBps: 9000, window: 3600n, maxCapAge: BigInt(age),
+    }]);
+    await evm.setBalance({ address: guard, value: parseEther("1") });
+    await reader.waitForTransactionReceipt({ hash: await owner.writeContract({
+      address: guard, abi: cappedTreasuryAbi, functionName: "bindConfig", args: [configHash],
+    }) });
+    await reader.waitForTransactionReceipt({ hash: await owner.writeContract({
+      address: oracle, abi: parseAbi(["function set(int256,uint256)"]), functionName: "set",
+      args: [2000_00000000n, (await reader.getBlock()).timestamp],
+    }) });
+
+    const manifest = {
+      address: guard, chainId: target.id, capName: name, capKey: VB_KEYS.capLease, owner: owner.account.address,
+      agent: agent.account.address, capResolver: resolver, router, ethUsd: oracle, allowedOut: [token],
+      minOutBps: 9000, windowSec: 3600, blockNumber: 0, maxCapAgeSec: age,
+    };
+    const view = guardReader(reader, manifest);
+    const publish = async () => {
+      const lease = await planCapWrite({
+        hedera: chain.pub, registry, guard: manifest,
+        enrolled: (vault, hash) => vault === ref.vault && hash === configHash,
+        rate: async () => ({ centEquivalent: 100, hbarEquivalent: 1, timestamp: "0", expiresAtMs: Date.now() + 3_600_000 }),
+      }, reader, resolver, owner.account.address, "vaultbreak.eth");
+      expect(lease?.evidence.cents).toBe("400");
+      const writes = await applyWrites({ pub: reader, resolver, owner, writer: owner, writes: [lease!.write] });
+      expect(writes).toHaveLength(1);
+      return BigInt(lease!.evidence.expiresAt);
+    };
+    const swap = async () => {
+      const hash = await agent.writeContract({
+        address: guard, abi: cappedTreasuryAbi, functionName: "swapExactETH", gas: 600_000n,
+        args: [parseEther("0.001"), encodeFunctionData({ abi: parseAbi(["function swap() payable"]), functionName: "swap" }), token, 2_000_000n, 2_000_000n],
+      });
+      return reader.waitForTransactionReceipt({ hash });
+    };
+
+    const expiry = await publish();
+    expect((await view()).lease).toMatchObject({ state: "active", expiresAt: Number(expiry) });
+    expect((await swap()).status).toBe("success");
+    await evm.setNextBlockTimestamp({ timestamp: expiry });
+    await evm.mine({ blocks: 1 });
+    expect(await view()).toMatchObject({ capCents: "0", spentCents: "200", lease: { state: "expired" } });
+    expect((await swap()).status).toBe("reverted");
+    await publish();
+    expect(await view()).toMatchObject({ remainingCents: "200", lease: { state: "active" } });
+    expect((await swap()).status).toBe("success");
+    expect(await view()).toMatchObject({ remainingCents: "0", spentCents: "400" });
   });
 });
