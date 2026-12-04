@@ -1,0 +1,27 @@
+# Vaultbreak Continuity submission
+
+## Existing system
+
+Vaultbreak measures two different quantities for an exact agent configuration. Cost to Break describes observed testing spend. Bounty at Stake is the amount currently at risk and determines the spending limit. Paid, manually submitted challenges go through Hedera x402. HCS anchors the order and result. ScoreRegistry and ScoreGatedWallet enforce the same-chain limit. ENS and ERC-8004 expose public agent identity and source links.
+
+See the root README for the pre-event disclosure. The interactive arena, settlement, score, identity and treasury interfaces form the imported baseline.
+
+## Event milestone: expiring cross-chain treasury limit
+
+The existing Sepolia treasury reads a relayed amount from ENS. A stopped relay can leave an obsolete positive limit. The new treasury reads one versioned text record containing the exact config hash, Hedera observation timestamp, expiry, and USD cents. The treasury is locked until its owner binds the config hash once, allowing the treasury address to be included in the config. The hash and on-chain source are set under the treasury owner's authority.
+
+The authorized ENS writer obtains the bounty from ScoreRegistry at a specific Hedera block. The publisher accepts positive values only from the runner's enrolled treasury arena for the bound config, with the configured builder and the treasury address in its canonical mandate. It uses Hedera's published exchange rate and clips expiry to the earlier of the maximum observation age and the rate's expiration. The writer refreshes the record on the runner's serialized ENS schedule. A source outage cannot extend the last observation. Changes can take up to the configured lease lifetime to stop spending if the relay is unavailable. ENS is a trusted relay, without a Hedera light-client proof.
+
+## Invariants
+
+- Missing, unreadable, malformed, future-dated, expired, overlong and wrong-config records provide no allowance.
+- A zero limit blocks every positive swap. ETH is charged in whole cents rounded up. A refresh never clears window consumption. Swap failure leaves consumption and assets unchanged.
+- The observation timestamp comes from the source block, never from the publisher's local clock. A matching zero observation can reduce the allowance before expiration.
+- The existing treasury panel shows the on-chain lease state. An unavailable API reading has its own existing error path.
+- The contract applies a per-window budget. This does not bound total spend across renewed windows.
+
+## Verification and delivery
+
+1. Import and validate the baseline.
+2. Test contract enforcement, expiry and renewal. Wire the Hedera-to-ENS relay. Surface the existing guard's lease state in the treasury panel.
+3. Follow the testnet setup and capture accepted swap, expired refusal and restored operation with chain evidence. Record prior and event work separately. Testnet accounts and funding require maintainer coordination.

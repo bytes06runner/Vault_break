@@ -1,0 +1,58 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.24;
+
+import {Script, console2} from "forge-std/Script.sol";
+import {CappedTreasury} from "../src/CappedTreasury.sol";
+
+/// @notice Deploys the CappedTreasury for the treasury agent on the treasury chain and writes
+///         deployments/evm-<chainId>.treasury-guard.json. Inputs come from the environment, most of them
+///         prepared by scripts/deploy-treasury-guard.mjs from .env and the deployments files:
+///           GUARD_DEPLOYER_KEY      pays for the deployment (any funded key on the treasury chain)
+///           TREASURY_OWNER_ADDRESS  may withdraw and change settings
+///           TREASURY_AGENT_KEY      the agent; only its address is used
+///           UNISWAP_UNIVERSAL_ROUTER, CHAINLINK_ETH_USD_FEED, TREASURY_GUARD_MAX_PRICE_AGE_SEC
+///           GUARD_CAP_RESOLVER, GUARD_CAP_NAME (dotted), GUARD_CAP_NAME_DNS (DNS wire format), GUARD_CAP_KEY
+///           GUARD_ALLOWED_OUT (comma-separated), TREASURY_GUARD_MIN_OUT_BPS, TREASURY_GUARD_WINDOW_SEC
+contract DeployTreasuryGuard is Script {
+    function run() external {
+        uint256 deployerKey = vm.envUint("GUARD_DEPLOYER_KEY");
+        string memory capName = vm.envString("GUARD_CAP_NAME");
+        CappedTreasury.Init memory p = CappedTreasury.Init({
+            owner: vm.envAddress("TREASURY_OWNER_ADDRESS"),
+            agent: vm.addr(vm.envUint("TREASURY_AGENT_KEY")),
+            router: vm.envAddress("UNISWAP_UNIVERSAL_ROUTER"),
+            ethUsd: vm.envAddress("CHAINLINK_ETH_USD_FEED"),
+            maxPriceAge: vm.envUint("TREASURY_GUARD_MAX_PRICE_AGE_SEC"),
+            capResolver: vm.envAddress("GUARD_CAP_RESOLVER"),
+            capName: vm.envBytes("GUARD_CAP_NAME_DNS"),
+            capNode: vm.ensNamehash(capName),
+            capKey: vm.envString("GUARD_CAP_KEY"),
+            allowedOut: vm.envAddress("GUARD_ALLOWED_OUT", ","),
+            minOutBps: uint16(vm.envUint("TREASURY_GUARD_MIN_OUT_BPS")),
+            window: uint64(vm.envUint("TREASURY_GUARD_WINDOW_SEC"))
+        });
+
+        vm.startBroadcast(deployerKey);
+        CappedTreasury t = new CappedTreasury(p);
+        vm.stopBroadcast();
+
+        string memory d = "guard";
+        vm.serializeUint(d, "chainId", block.chainid);
+        vm.serializeAddress(d, "address", address(t));
+        vm.serializeAddress(d, "owner", p.owner);
+        vm.serializeAddress(d, "agent", p.agent);
+        vm.serializeAddress(d, "router", p.router);
+        vm.serializeAddress(d, "ethUsd", p.ethUsd);
+        vm.serializeAddress(d, "capResolver", p.capResolver);
+        vm.serializeString(d, "capName", capName);
+        vm.serializeString(d, "capKey", p.capKey);
+        vm.serializeAddress(d, "allowedOut", p.allowedOut);
+        vm.serializeUint(d, "minOutBps", p.minOutBps);
+        vm.serializeUint(d, "windowSec", p.window);
+        string memory json = vm.serializeUint(d, "blockNumber", block.number);
+        string memory path = string.concat(vm.projectRoot(), "/../../deployments/evm-", vm.toString(block.chainid), ".treasury-guard.json");
+        vm.writeJson(json, path);
+        console2.log("CappedTreasury", address(t));
+        console2.log("Wrote", path);
+    }
+}

@@ -1,0 +1,35 @@
+{
+  "name": "@vaultbreak/sdk",
+  "version": "0.1.0",
+  "description": "Verify Vaultbreak agent identity and spending limits.",
+  "private": true,
+  "type": "module",
+  "main": "./src/verifyAgent.ts",
+  "types": "./src/verifyAgent.ts",
+  "exports": {
+    ".": "./src/verifyAgent.ts",
+    "./hederaTransfer": "./src/hederaTransfer.ts",
+    "./verify": "./src/verifyAgent.ts"
+  },
+  "scripts": {
+    "test": "vitest run --exclude \"test/**/*.live.test.ts\"",
+    "typecheck": "tsc --noEmit",
+    "test:live": "node ../../scripts/with-env.mjs vitest run test/hederaTransfer.live.test.ts",
+    "verify-agent": "node ../../scripts/with-env.mjs tsx src/verifyCli.ts"
+  },
+  "dependencies": {
+    "@hiero-ledger/sdk": "2.90.1",
+    "@vaultbreak/shared": "workspace:*",
+    "@x402/core": "2.32.0",
+    "@x402/fetch": "2.32.0",
+    "@x402/hedera": "2.32.0",
+    "zod": "4.6.7",
+    "viem": "2.58.4"
+  },
+  "devDependencies": {
+    "@types/node": "20.19.43",
+    "tsx": "4.23.15",
+    "typescript": "5.9.3",
+    "vitest": "4.1.12"
+  }
+}

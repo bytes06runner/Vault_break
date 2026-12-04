@@ -1,0 +1,26 @@
+[profile.default]
+src = "src"
+test = "test"
+script = "script"
+out = "out"
+libs = ["node_modules"]
+solc_version = "0.8.28"
+# Hedera's EVM supports Cancun opcodes. Confirmed by the live testnet smoke test on Day 1;
+# drop to "shanghai" here if the relay rejects the bytecode.
+evm_version = "cancun"
+optimizer = true
+optimizer_runs = 200
+remappings = [
+  "@openzeppelin/contracts/=node_modules/@openzeppelin/contracts/",
+  "forge-std/=node_modules/forge-std/src/",
+]
+# The deploy script writes deployments/<network>.json at the repo root.
+fs_permissions = [{ access = "read-write", path = "../../deployments" }]
+
+[fuzz]
+runs = 512
+
+[invariant]
+runs = 128
+depth = 64
+fail_on_revert = false

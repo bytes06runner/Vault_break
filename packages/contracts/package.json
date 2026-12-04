@@ -1,0 +1,19 @@
+{
+  "name": "@vaultbreak/contracts",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build": "forge build && node ../../scripts/gen-abi.mjs",
+    "test": "forge test",
+    "test:gas": "forge test --gas-report",
+    "deploy:hedera": "forge test && node ../../scripts/with-env.mjs forge script script/Deploy.s.sol --rpc-url {HEDERA_JSON_RPC_URL} --broadcast --slow",
+    "deploy:wallet": "node ../../scripts/with-env.mjs node ../../scripts/deploy-wallet.mjs",
+    "deploy:treasury-guard": "node ../../scripts/with-env.mjs node ../../scripts/deploy-treasury-guard.mjs"
+  },
+  "dependencies": {
+    "@openzeppelin/contracts": "5.6.1"
+  },
+  "devDependencies": {
+    "forge-std": "github:foundry-rs/forge-std#v1.17.0"
+  }
+}

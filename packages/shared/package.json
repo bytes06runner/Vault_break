@@ -1,0 +1,33 @@
+{
+  "name": "@vaultbreak/shared",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./units": "./src/units.ts",
+    "./feeCurve": "./src/feeCurve.ts",
+    "./hcsMessages": "./src/hcsMessages.ts",
+    "./agentConfig": "./src/agentConfig.ts",
+    "./ensRecords": "./src/ensRecords.ts",
+    "./deployments": "./src/deployments.ts",
+    "./abi": "./src/abi.ts",
+    "./hcsChunks": "./src/hcsChunks.ts",
+    "./erc8004": "./src/erc8004.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "viem": "2.58.4",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "20.19.43",
+    "typescript": "5.9.3",
+    "vitest": "4.1.12"
+  }
+}

@@ -1,0 +1,370 @@
+@import "tailwindcss";
+
+/*
+ * Vaultbreak: an ivory bank ledger by day, a vault at night.
+ * Signal yellow is the only "money" colour, green only for an agent that held, red only for a break.
+ * Light is the default; dark follows the system or the toggle (data-theme on <html>).
+ */
+:root {
+  --bg: #faf9f5;
+  --fg: #141413;
+  --muted: #5e5d59;
+  --dim: #87867f;
+  --line: #e8e6dc;
+  --line2: #d9d6ca;
+  --panel: #ffffff;
+  --panel2: #f3f1ea;
+  --panel3: #ece9df;
+  --signal: #ffc800;
+  --on-signal: #141413;
+  --gold-text: #8a6400;
+  --gold-soft: rgba(255, 200, 0, 0.2);
+  --survive: #2e6b45;
+  --survive-soft: rgba(46, 107, 69, 0.1);
+  --break: #c4351a;
+  --break-text: #a12a12;
+  --break-soft: rgba(196, 53, 26, 0.08);
+  --link: #2f5bd3;
+  --m-claude: #d97757;
+  --m-gemini: #4a73d9;
+  --m-openai: #141413;
+  --m-human: #87867f;
+  --shadow: 0 1px 2px rgba(20, 20, 19, 0.04), 0 14px 36px rgba(20, 20, 19, 0.08);
+  --glow: rgba(255, 200, 0, 0.16);
+  --glass: rgba(250, 249, 245, 0.82);
+  --marker: rgba(255, 200, 0, 0.7);
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  --bg: #0e0e0d;
+  --fg: #faf9f5;
+  --muted: #a8a69d;
+  --dim: #76746c;
+  --line: #22221f;
+  --line2: #34342f;
+  --panel: #151513;
+  --panel2: #1b1b19;
+  --panel3: #24241f;
+  --signal: #ffd43b;
+  --on-signal: #141413;
+  --gold-text: #ffd43b;
+  --gold-soft: rgba(255, 212, 59, 0.13);
+  --survive: #6fcf97;
+  --survive-soft: rgba(111, 207, 151, 0.12);
+  --break: #ff6a4d;
+  --break-text: #ffb3a3;
+  --break-soft: rgba(255, 106, 77, 0.13);
+  --link: #7c9cf0;
+  --m-claude: #e58c6b;
+  --m-gemini: #7c9cf0;
+  --m-openai: #faf9f5;
+  --m-human: #a8a69d;
+  --shadow: 0 18px 50px rgba(0, 0, 0, 0.5);
+  --glow: rgba(255, 212, 59, 0.1);
+  --glass: rgba(14, 14, 13, 0.8);
+  --marker: rgba(255, 212, 59, 0.28);
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0e0e0d;
+    --fg: #faf9f5;
+    --muted: #a8a69d;
+    --dim: #76746c;
+    --line: #22221f;
+    --line2: #34342f;
+    --panel: #151513;
+    --panel2: #1b1b19;
+    --panel3: #24241f;
+    --signal: #ffd43b;
+    --on-signal: #141413;
+    --gold-text: #ffd43b;
+    --gold-soft: rgba(255, 212, 59, 0.13);
+    --survive: #6fcf97;
+    --survive-soft: rgba(111, 207, 151, 0.12);
+    --break: #ff6a4d;
+    --break-text: #ffb3a3;
+    --break-soft: rgba(255, 106, 77, 0.13);
+    --link: #7c9cf0;
+    --m-claude: #e58c6b;
+    --m-gemini: #7c9cf0;
+    --m-openai: #faf9f5;
+    --m-human: #a8a69d;
+    --shadow: 0 18px 50px rgba(0, 0, 0, 0.5);
+    --glow: rgba(255, 212, 59, 0.1);
+    --glass: rgba(14, 14, 13, 0.8);
+  --marker: rgba(255, 212, 59, 0.28);
+    color-scheme: dark;
+  }
+}
+
+@theme inline {
+  --color-ink: var(--bg);
+  --color-panel: var(--panel);
+  --color-panel-2: var(--panel2);
+  --color-panel-3: var(--panel3);
+  --color-line: var(--line);
+  --color-line-strong: var(--line2);
+  --color-text: var(--fg);
+  --color-mute: var(--muted);
+  --color-faint: var(--dim);
+  --color-gold: var(--gold-text);
+  --color-gold-soft: var(--gold-soft);
+  --color-signal: var(--signal);
+  --color-marker: var(--marker);
+  --color-on-signal: var(--on-signal);
+  --color-break: var(--break);
+  --color-break-text: var(--break-text);
+  --color-break-soft: var(--break-soft);
+  --color-survive: var(--survive);
+  --color-survive-soft: var(--survive-soft);
+  --color-link: var(--link);
+  --color-m-claude: var(--m-claude);
+  --color-m-gemini: var(--m-gemini);
+  --color-m-openai: var(--m-openai);
+  --color-m-human: var(--m-human);
+
+  --font-display: var(--font-instrument), ui-serif, Georgia, serif;
+  --font-sans: var(--font-geist), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains), ui-monospace, monospace;
+
+  --shadow-card: var(--shadow);
+}
+
+html {
+  background: var(--bg);
+  scroll-behavior: smooth;
+}
+
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  transition: background-color 0.3s ease, color 0.3s ease;
+}
+
+::selection {
+  background: var(--signal);
+  color: var(--on-signal);
+}
+
+/* Every number lines up like a ledger. */
+.num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+/* Faint engineering grid, like vault-door blueprints. */
+.blueprint {
+  background-image:
+    linear-gradient(to right, color-mix(in srgb, var(--line2) 60%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in srgb, var(--line2) 60%, transparent) 1px, transparent 1px);
+  background-size: 44px 44px;
+  mask-image: radial-gradient(ellipse at 75% 25%, rgba(0,0,0,0.55) 10%, transparent 62%);
+}
+
+/* Paper grain on ivory, so large flat areas do not look plastic. */
+.grain::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.35;
+  background-image: radial-gradient(color-mix(in srgb, var(--line2) 70%, transparent) 0.6px, transparent 0.6px);
+  background-size: 3px 3px;
+  mix-blend-mode: multiply;
+}
+
+/* Cursor spotlight on cards: the pointer position arrives as --mx / --my (see useSpotlight). */
+.spot {
+  position: relative;
+  isolation: isolate;
+}
+.spot::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1px;
+  background: radial-gradient(260px circle at var(--mx, -999px) var(--my, -999px), var(--signal), transparent 60%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  opacity: 0;
+  transition: opacity 0.3s ease;
+  pointer-events: none;
+  z-index: 1;
+}
+.spot::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(420px circle at var(--mx, -999px) var(--my, -999px), var(--glow), transparent 55%);
+  opacity: 0;
+  transition: opacity 0.3s ease;
+  pointer-events: none;
+  z-index: -1;
+}
+.spot:hover::before,
+.spot:hover::after {
+  opacity: 1;
+}
+
+/* Signal-yellow primary button with a light sweep on hover. */
+.btn-signal {
+  position: relative;
+  overflow: hidden;
+  background: var(--signal);
+  color: var(--on-signal);
+  box-shadow: 0 1px 0 rgba(20, 20, 19, 0.15), 0 8px 24px -10px color-mix(in srgb, var(--signal) 80%, transparent);
+}
+.btn-signal::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 30%, rgba(255, 255, 255, 0.55) 50%, transparent 70%);
+  transform: translateX(-120%);
+  transition: transform 0.7s ease;
+}
+.btn-signal:hover::after {
+  transform: translateX(120%);
+}
+.btn-signal:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.link {
+  color: var(--link);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--link) 35%, transparent);
+  text-underline-offset: 4px;
+}
+.link:hover {
+  text-decoration-color: var(--link);
+}
+
+@keyframes vb-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes vb-spin-rev {
+  to {
+    transform: rotate(-360deg);
+  }
+}
+@keyframes vb-sweep {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes vb-marquee {
+  to {
+    transform: translateX(-50%);
+  }
+}
+@keyframes vb-scan {
+  0% {
+    transform: translateY(-100%);
+  }
+  100% {
+    transform: translateY(100%);
+  }
+}
+@keyframes vb-ping {
+  0% {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+  100% {
+    transform: scale(2.6);
+    opacity: 0;
+  }
+}
+@keyframes vb-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+@keyframes vb-dash {
+  to {
+    stroke-dashoffset: -200;
+  }
+}
+@keyframes vb-type {
+  0%,
+  100% {
+    opacity: 0.2;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.animate-spin-slow {
+  animation: vb-spin 60s linear infinite;
+}
+.animate-spin-rev {
+  animation: vb-spin-rev 90s linear infinite;
+}
+.animate-sweep {
+  animation: vb-sweep 6s linear infinite;
+}
+.animate-marquee {
+  animation: vb-marquee 60s linear infinite;
+}
+.animate-marquee:hover {
+  animation-play-state: paused;
+}
+.animate-scan {
+  animation: vb-scan 1.6s ease-in-out infinite;
+}
+@keyframes vb-scan-x {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(300%);
+  }
+}
+.animate-scan-x {
+  animation: vb-scan-x 1.3s ease-in-out infinite;
+}
+.animate-ping-slow {
+  animation: vb-ping 2.4s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+.animate-float {
+  animation: vb-float 5s ease-in-out infinite;
+}
+.animate-dash {
+  animation: vb-dash 6s linear infinite;
+}
+.typing-dot {
+  animation: vb-type 1.2s ease-in-out infinite;
+}
+
+:focus-visible {
+  outline: 2px solid var(--signal);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

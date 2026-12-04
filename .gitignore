@@ -1,0 +1,15 @@
+node_modules/
+.env
+.env.*
+!.env.example
+dist/
+.next/
+coverage/
+packages/contracts/out/
+packages/contracts/cache/
+packages/contracts/broadcast/*/31337/
+*.log
+.DS_Store
+.runner-data/
+*.tsbuildinfo
+packages/contracts/broadcast/
