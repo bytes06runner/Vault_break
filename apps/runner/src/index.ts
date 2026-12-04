@@ -68,7 +68,11 @@ const treasuryEnv = process.env.TREASURY_AGENT_KEY
 const treasury = treasuryEnv
   ? {
       wallet: new TreasuryWallet({ rpcUrl: treasuryEnv.TREASURY_RPC_URL, chainId: Number(treasuryEnv.TREASURY_CHAIN_ID), key: treasuryEnv.TREASURY_AGENT_KEY as Hex }),
-      uniswap: new UniswapClient({ baseUrl: treasuryEnv.UNISWAP_API_URL, apiKey: treasuryEnv.UNISWAP_API_KEY }),
+      uniswap: new UniswapClient({
+        baseUrl: treasuryEnv.UNISWAP_API_URL,
+        apiKey: treasuryEnv.UNISWAP_API_KEY,
+        routerVersion: process.env.UNISWAP_ROUTER_VERSION ? loadEnv(["UNISWAP_ROUTER_VERSION"]).UNISWAP_ROUTER_VERSION : undefined,
+      }),
       guarded: guardedTreasuries(),
     }
   : undefined;

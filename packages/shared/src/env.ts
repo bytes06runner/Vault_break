@@ -46,6 +46,7 @@ export const envSchema = {
   GUARD_MODEL_DEFAULT: nonEmpty,
   UNISWAP_API_KEY: nonEmpty,
   UNISWAP_API_URL: url,
+  UNISWAP_ROUTER_VERSION: z.string().regex(/^\d+\.\d+(?:\.\d+)?$/),
   TREASURY_CHAIN_ID: intString,
   TREASURY_RPC_URL: url,
   TREASURY_AGENT_KEY: nonEmpty,

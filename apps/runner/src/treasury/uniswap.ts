@@ -6,8 +6,7 @@ import { z } from "zod";
  *   ApprovalResponse   { requestId, approval: TransactionRequest | null, cancel }
  *   QuoteResponse      { requestId, routing, quote, permitData | null, ... }
  *   CreateSwapResponse { requestId, swap: TransactionRequest }
- * Chain ids must be numbers (names were removed on Nov 18, 2026). The Universal Router version header
- * is left at the API default (2.0 and 2.1.1 were sunset on Oct 21, 2026).
+ * Chain IDs are numbers. A pinned Universal Router version must match the deployed guard's router.
  */
 
 const hex = z.string().regex(/^0x[0-9a-fA-F]*$/);
@@ -49,6 +48,7 @@ export interface UniswapOptions {
   baseUrl: string; // UNISWAP_API_URL
   apiKey: string; // UNISWAP_API_KEY
   agentTraffic?: boolean;
+  routerVersion?: string;
   fetchImpl?: typeof fetch;
 }
 
@@ -68,6 +68,9 @@ export class UniswapClient {
         "x-api-key": this.opts.apiKey,
         "content-type": "application/json",
         accept: "application/json",
+        ...(this.opts.routerVersion && (path === "/quote" || path === "/swap")
+          ? { "x-universal-router-version": this.opts.routerVersion }
+          : {}),
         // The docs ask AI-agent traffic to identify itself. No wallet addresses or keys go here.
         ...(this.opts.agentTraffic === false ? {} : {
           "x-agent-info": JSON.stringify({ decision_origin: "autonomous", integration_name: "vaultbreak" }),

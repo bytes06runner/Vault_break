@@ -53,7 +53,10 @@ if (getAddress(agent) !== getAddress(wallet.account.address)) throw new Error("T
 if (!allowed) throw new Error("the guard does not allow that output token");
 if (amount > balance) throw new Error("the treasury has insufficient native ETH");
 
-const uniswap = new UniswapClient({ baseUrl: env.UNISWAP_API_URL, apiKey: env.UNISWAP_API_KEY, agentTraffic: false });
+const uniswap = new UniswapClient({
+  baseUrl: env.UNISWAP_API_URL, apiKey: env.UNISWAP_API_KEY, agentTraffic: false,
+  routerVersion: process.env.UNISWAP_ROUTER_VERSION ? loadEnv(["UNISWAP_ROUTER_VERSION"]).UNISWAP_ROUTER_VERSION : undefined,
+});
 const quote = await uniswap.quote({ tokenIn: zeroAddress, tokenOut, amount, chainId: sepolia.id, swapper, slippageBps });
 if (quote.routing !== "CLASSIC" || quote.permitData) throw new Error("expected a native-input Universal Router swap");
 const output = quotedOutput(quote.quote);
