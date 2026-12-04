@@ -9,6 +9,7 @@ import { NavLinks } from "@/components/NavLinks";
 import { ThemeToggle, themeScript } from "@/components/ThemeToggle";
 import { Proof } from "@/components/ui";
 import { VaultMark } from "@/components/VaultMark";
+import { WalletButton, WalletProvider } from "@/components/WalletProvider";
 import { load, runnerUrl, type RunnerInfo } from "@/lib/runner";
 import "./globals.css";
 
@@ -31,6 +32,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       </head>
       <body className="min-h-dvh overflow-x-hidden">
         <LiveProvider runner={runnerUrl()}>
+          <WalletProvider projectId={process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID || null} network={info.ok ? info.data.network : null}>
           <CursorAura />
           <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-panel focus:px-3 focus:py-2">
             Skip to content
@@ -43,7 +45,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               </Link>
               <div className="flex items-center gap-1.5 sm:gap-2">
                 <NavLinks />
-                {network ? <LiveDot label={network} /> : null}
+                {network ? <div className="hidden lg:block"><LiveDot label={network} /></div> : null}
+                <WalletButton />
                 <ThemeToggle />
               </div>
             </nav>
@@ -74,6 +77,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               ) : null}
             </div>
           </footer>
+          </WalletProvider>
         </LiveProvider>
       </body>
     </html>

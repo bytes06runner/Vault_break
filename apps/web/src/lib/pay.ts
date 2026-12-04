@@ -25,68 +25,106 @@ export interface WalletSession {
   createPartiallySignedTransferTransaction: (r: PaymentRequirements) => Promise<string>;
 }
 
-export async function connectHashPack(opts: { projectId: string; network: string; appName: string; appUrl: string }): Promise<WalletSession> {
+export async function createWalletConnection(opts: { projectId: string; network: string; appName: string; appUrl: string }) {
+  if (opts.network !== "testnet") throw new Error("Wallet payments require Hedera testnet.");
   const [{ DAppConnector, HederaJsonRpcMethod, HederaSessionEvent, HederaChainId }, { LedgerId }] = await Promise.all([
     import("@hashgraph/hedera-wallet-connect"),
     import("@hiero-ledger/sdk"),
   ]);
-  const chain = opts.network === "mainnet" ? HederaChainId.Mainnet : HederaChainId.Testnet;
+  const chain = HederaChainId.Testnet;
   const connector = new DAppConnector(
-    { name: opts.appName, description: "Pay per attack attempt over x402", url: opts.appUrl, icons: [] },
-    LedgerId.fromString(opts.network),
+    { name: opts.appName, description: "Approve Hedera testnet review payments", url: opts.appUrl, icons: [] },
+    LedgerId.TESTNET,
     opts.projectId,
-    Object.values(HederaJsonRpcMethod),
+    [HederaJsonRpcMethod.SignTransaction],
     [HederaSessionEvent.ChainChanged, HederaSessionEvent.AccountsChanged],
     [chain],
   );
-  // If the WalletConnect relay rejects this site (its domain is not on the project's allowlist), the
-  // relay retries forever and the wallet dialog never gets a pairing link. The relay connects lazily
-  // (when the dialog asks for a pairing), so watch it after starting the connection: if it has not
-  // connected within the limit, close the dialog and say why. Once it is connected, wait for the user.
-  const blocked = () => new Error(`could not reach WalletConnect from ${new URL(opts.appUrl).host}. The site owner may need to allow this domain in their WalletConnect project.`);
-  await Promise.race([connector.init({ logger: "error" }), new Promise((_, reject) => setTimeout(() => reject(blocked()), WALLET_INIT_TIMEOUT_MS))]);
-  // Browser wallets (HashPack's extension) announce themselves shortly after init. Prefer a direct
-  // extension connection; fall back to the WalletConnect QR modal (mobile HashPack) if none answers.
-  await new Promise((r) => setTimeout(r, EXTENSION_DISCOVERY_MS));
-  const ext = connector.extensions.find((e) => e.available && /hashpack/i.test(e.name ?? "")) ?? connector.extensions.find((e) => e.available);
-  const connecting = ext ? connector.connectExtension(ext.id) : connector.openModal();
-  let watch: ReturnType<typeof setInterval> | undefined;
-  const watchdog = new Promise<never>((_, reject) => {
-    const started = Date.now();
-    watch = setInterval(() => {
-      if (connector.walletConnectClient?.core.relayer.connected) return clearInterval(watch);
-      if (Date.now() - started > WALLET_INIT_TIMEOUT_MS) {
-        clearInterval(watch);
-        connector.walletConnectModal?.closeModal();
-        reject(blocked());
-      }
-    }, RELAY_CHECK_MS);
-  });
+  const blocked = () => new Error(`WalletConnect could not reach ${new URL(opts.appUrl).host}. The site owner may need to allow this origin in Reown.`);
+  let initDeadline: ReturnType<typeof setTimeout> | undefined;
   try {
-    await Promise.race([connecting, watchdog]);
+    await Promise.race([
+      connector.init({ logger: "error" }),
+      new Promise((_, reject) => { initDeadline = setTimeout(() => reject(blocked()), WALLET_INIT_TIMEOUT_MS); }),
+    ]);
   } finally {
-    clearInterval(watch);
+    clearTimeout(initDeadline);
   }
-  const signer = connector.signers[0];
-  if (!signer) throw new Error("wallet connected without an account");
-  const accountId = signer.getAccountId().toString();
+  const initializedClient = connector.walletConnectClient;
+  if (!initializedClient) throw blocked();
+  const client = initializedClient;
+  let preferredTopic: string | undefined;
+
+  const signerIsCurrent = (topic: string, accountId: string) => client.session.getAll().some((session) =>
+    session.topic === topic && session.expiry * 1000 > Date.now() &&
+    Object.values(session.namespaces).some((ns) => ns.methods.includes(HederaJsonRpcMethod.SignTransaction)
+      && ns.accounts.includes(`${chain}:${accountId}`))
+  );
+
+  function current(): WalletSession | null {
+    const signer = connector.signers.find((candidate) => (!preferredTopic || candidate.topic === preferredTopic)
+      && signerIsCurrent(candidate.topic, candidate.getAccountId().toString()));
+    if (!signer) return null;
+    const accountId = signer.getAccountId().toString();
+    preferredTopic = signer.topic;
+    return {
+      accountId,
+      network: opts.network,
+      async disconnect() {
+        if (!await connector.disconnect(signer.topic)) throw new Error("The wallet did not confirm disconnection.");
+      },
+      async createPartiallySignedTransferTransaction(r) {
+        if (!signerIsCurrent(signer.topic, accountId)) throw new Error("Your wallet session changed. Reconnect before paying.");
+        const feePayer = r.extra?.feePayer;
+        if (typeof feePayer !== "string") throw new Error("The facilitator did not name a fee payer.");
+        if (r.network !== chain || r.asset !== HBAR_ASSET_ID) throw new Error("Only testnet HBAR payments are supported.");
+        const tx = buildSingleNodeTransfer({ network: opts.network, from: accountId, payTo: r.payTo, amountTinybar: BigInt(r.amount), feePayer });
+        const signed = await signer.signTransaction(tx);
+        if (!signerIsCurrent(signer.topic, accountId)) throw new Error("Your wallet session changed during approval.");
+        return transactionToBase64(signed.toBytes());
+      },
+    };
+  }
+
+  async function pair(mode: "auto" | "qr"): Promise<WalletSession> {
+    if (mode === "auto") await new Promise((resolve) => setTimeout(resolve, EXTENSION_DISCOVERY_MS));
+    const extension = mode === "auto" ? connector.extensions.find((e) => e.available && /hashpack/i.test(e.name ?? "")) : undefined;
+    const connecting = extension ? connector.connectExtension(extension.id) : connector.openModal(undefined, true);
+    let watch: ReturnType<typeof setInterval> | undefined;
+    try {
+      const session = await Promise.race([
+        connecting,
+        new Promise<never>((_, reject) => {
+          const started = Date.now();
+          watch = setInterval(() => {
+            if (client.core.relayer.connected) clearInterval(watch);
+            else if (Date.now() - started >= WALLET_INIT_TIMEOUT_MS) {
+              connector.walletConnectModal.closeModal();
+              reject(blocked());
+            }
+          }, RELAY_CHECK_MS);
+        }),
+      ]);
+      preferredTopic = session.topic;
+      const wallet = current();
+      if (!wallet) throw new Error("The wallet did not grant access to a Hedera testnet account.");
+      return wallet;
+    } finally {
+      clearInterval(watch);
+    }
+  }
 
   return {
-    accountId,
-    network: opts.network,
-    disconnect: () => connector.disconnectAll(),
-    async createPartiallySignedTransferTransaction(r) {
-      const feePayer = r.extra?.feePayer;
-      if (typeof feePayer !== "string") throw new Error("facilitator did not name a fee payer");
-      if (r.asset !== HBAR_ASSET_ID) throw new Error("only HBAR payments are supported in the browser");
-      // Frozen for a single node: the wallet signs one node's body (see hederaTransfer.ts).
-      const tx = buildSingleNodeTransfer({ network: opts.network, from: accountId, payTo: r.payTo, amountTinybar: BigInt(r.amount), feePayer });
-      const signed = await signer.signTransaction(tx);
-      return transactionToBase64(signed.toBytes());
+    current,
+    pair,
+    subscribe(update: () => void) {
+      const events = ["session_update", "session_event", "session_delete", "session_expire"] as const;
+      const notify = () => queueMicrotask(update);
+      for (const event of events) client.on(event, notify);
+      return () => { for (const event of events) client.off(event, notify); };
     },
   };
 }
-
 
 /**
  * Pays for one attempt with the connected wallet. Refuses to pay anything other than exactly the

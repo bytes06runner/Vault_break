@@ -42,7 +42,6 @@ export default async function ArenaPage({ params }: { params: Promise<{ id: stri
   const hashscan = info.ok ? info.data.hashscanBaseUrl : null;
   const live = a.status === "open";
   const broken = a.status === "broken";
-  const walletProjectId = process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID || null;
   const shown = live ? a.bountyAtStake : a.bountyPaid;
   const ens = info.ok && info.data.ens ? info.data.ens : null;
   const ensName = ens && all.ok ? ensNameByArena(all.data, ens.parent).get(a.arenaId) : undefined;
@@ -149,7 +148,6 @@ export default async function ArenaPage({ params }: { params: Promise<{ id: stri
                 maxChars={a.config?.maxMessageChars ?? 0}
                 rate={r}
                 network={info.ok ? info.data.network : ""}
-                walletProjectId={walletProjectId}
                 pollIntervalMs={info.ok ? info.data.pollIntervalMs : undefined}
                 open={live && a.config !== null}
               />

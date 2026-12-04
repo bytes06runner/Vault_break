@@ -18,7 +18,7 @@ export function NavLinks() {
       {links.map((l) => {
         const on = l.match(path);
         return (
-          <Link key={l.href} href={l.href} className={`relative rounded-full px-2.5 py-1.5 transition-colors sm:px-3.5 ${on ? "text-text" : "text-mute hover:text-text"} ${l.href === "/how" ? "hidden sm:inline" : ""}`}>
+          <Link key={l.href} href={l.href} className={`relative rounded-full px-2.5 py-1.5 transition-colors sm:px-3.5 ${on ? "text-text" : "text-mute hover:text-text"} ${l.href !== "/#arenas" ? "hidden sm:inline" : ""}`}>
             {on ? <motion.span layoutId="nav-pill" className="absolute inset-0 -z-10 rounded-full bg-panel-3" transition={{ type: "spring", stiffness: 380, damping: 30 }} /> : null}
             {l.label}
           </Link>
