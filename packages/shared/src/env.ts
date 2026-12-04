@@ -55,7 +55,9 @@ export const envSchema = {
   TREASURY_OWNER_ADDRESS: evmAddress,
   /** Allowed tokens and per-transaction caps, "address:maxBaseUnits" comma-separated (zero address = native ETH). */
   TREASURY_TOKENS: z.string().regex(/^0x[0-9a-fA-F]{40}:\d+(,0x[0-9a-fA-F]{40}:\d+)*$/, "address:maxBaseUnits, comma-separated"),
-  RUNNER_PORT: intString,
+  RUNNER_PORT: z.string().regex(/^\d+$/).refine((value) => Number(value) > 0 && Number(value) <= 65_535, "must be a TCP port"),
+  RUNNER_HOST: nonEmpty,
+  RUNNER_PUBLIC_URL: url,
   /** How often the runner checks the factory for new arenas, in milliseconds. */
   RUNNER_POLL_MS: intString,
   /** How long public pages may reuse one vault read, in milliseconds (the RPC relay rate-limits). */
@@ -66,7 +68,7 @@ export const envSchema = {
   RUNNER_DATA_DIR: nonEmpty,
   NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID: nonEmpty,
   /** Runner API as seen from the browser and the web server (the web app reads everything else from its /info). */
-  NEXT_PUBLIC_RUNNER_URL: url,
+  NEXT_PUBLIC_RUNNER_URL: z.union([url, z.string().regex(/^\/[a-z0-9-]+$/, "a same-origin path like /runner")]),
   /** Optional: serve the runner under this path of the web app (e.g. /runner), forwarded to RUNNER_URL. */
   WEB_RUNNER_PROXY_PATH: z.string().regex(/^\/[a-z0-9-]+$/, "a path like /runner"),
   /** Builder account used by the arena seed script (EVM private key of an ECDSA Hedera account). */
@@ -100,6 +102,7 @@ export const envSchema = {
   /** ENS: key of the account that keeps agent records current. It gets setter roles only for Vaultbreak's keys. */
   ENS_WRITER_KEY: nonEmpty,
   /** ENS: how often the runner re-checks agent records (ms), and how long it waits after a result before writing (ms). */
+  ENS_AUTO_SYNC: z.enum(["0", "1"]),
   ENS_SYNC_MS: intString,
   ENS_SYNC_DEBOUNCE_MS: intString,
   /** ENS app for the ENS chain (link target for agent names), e.g. the Sepolia ENS app. */

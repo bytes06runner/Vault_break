@@ -16,7 +16,8 @@
     "agent": "node ../../scripts/with-env.mjs tsx scripts/agent.ts",
     "ens": "node ../../scripts/with-env.mjs tsx scripts/ens.ts",
     "erc8004": "node ../../scripts/with-env.mjs tsx scripts/erc8004.ts",
-    "treasury-rebalance": "node ../../scripts/with-env.mjs tsx scripts/treasury-rebalance.ts"
+    "treasury-rebalance": "node ../../scripts/with-env.mjs tsx scripts/treasury-rebalance.ts",
+    "deployment-check": "node ../../scripts/with-env.mjs tsx scripts/deployment-check.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.12.0",

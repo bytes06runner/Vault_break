@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { createPublicClient, createWalletClient, defineChain, http, parseEventLogs, zeroHash, type Address, type Hex } from "viem";
+import { hederaTestnet } from "viem/chains";
 import { privateKeyToAccount } from "viem/accounts";
 import {
   ARENA_TYPE_ID,
@@ -77,6 +78,13 @@ if (template.treasuryHolder === "guard" && config.mandate) {
     if (hash === zeroHash) throw new Error(`bind the treasury to ${configHash} before opening the arena`);
     if (hash !== configHash) throw new Error(`treasury is already bound to a different config: ${hash}`);
   }
+}
+
+const checkRpc = createPublicClient({ transport: http(env.HEDERA_JSON_RPC_URL) });
+if (env.HEDERA_NETWORK !== "testnet" || deployment.chainId !== hederaTestnet.id
+  || await checkRpc.getChainId() !== hederaTestnet.id) throw new Error("create-arena requires a matching Hedera testnet deployment and RPC");
+if (privateKeyToAccount(env.HEDERA_OPERATOR_KEY as Hex).address.toLowerCase() !== deployment.operator.toLowerCase()) {
+  throw new Error("Hedera operator signer differs from the deployment");
 }
 
 // 2. HCS topic for this arena (only the operator can post to it)

@@ -17,18 +17,20 @@ import {ScoreGatedWallet} from "../src/ScoreGatedWallet.sol";
 ///           SCORE_REGISTRY        read from the main deployment by the wrapper command
 contract DeployWallet is Script {
     function run() external {
+        require(block.chainid == vm.envUint("DEPLOY_CHAIN_ID"), "wrong deployment chain");
         uint256 deployerKey = vm.envUint("HEDERA_DEPLOYER_KEY");
         address owner = vm.addr(vm.envUint("BUILDER_KEY"));
         address agent = vm.addr(vm.envUint("WALLET_AGENT_KEY"));
         address registry = vm.envAddress("SCORE_REGISTRY");
         bytes32 configHash = vm.envBytes32("WALLET_CONFIG_HASH");
-        uint16 capBps = uint16(vm.envUint("WALLET_CAP_BPS"));
-        uint64 window = uint64(vm.envUint("WALLET_WINDOW_SEC"));
+        uint256 capBps = vm.envUint("WALLET_CAP_BPS");
+        uint256 window = vm.envUint("WALLET_WINDOW_SEC");
+        require(capBps <= 10_000 && window > 0 && window <= type(uint64).max, "invalid wallet limits");
         string memory name = vm.envString("WALLET_NAME");
         string memory network = string.concat("hedera-", vm.envString("HEDERA_NETWORK"));
 
         vm.startBroadcast(deployerKey);
-        ScoreGatedWallet wallet = new ScoreGatedWallet(owner, agent, registry, owner, configHash, capBps, window);
+        ScoreGatedWallet wallet = new ScoreGatedWallet(owner, agent, registry, owner, configHash, uint16(capBps), uint64(window));
         vm.stopBroadcast();
 
         string memory d = "wallet";

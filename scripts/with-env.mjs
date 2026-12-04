@@ -2,15 +2,19 @@
 // Runs a command with the repo-root .env loaded. Tokens like {HEDERA_JSON_RPC_URL} in the arguments
 // are replaced with that variable's value, and a missing variable stops the run before anything is sent.
 // Usage: node scripts/with-env.mjs <command> [args...]
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const envFile = join(root, ".env");
+const scopedEnv = process.env.VAULTBREAK_ENV_FILE;
+const envFile = scopedEnv ? resolve(scopedEnv) : join(root, ".env");
 if (existsSync(envFile)) process.loadEnvFile(envFile);
-else console.warn(`with-env: no .env at ${envFile}; using the current environment only`);
+else if (scopedEnv) {
+  console.error("with-env: VAULTBREAK_ENV_FILE does not exist");
+  process.exit(1);
+} else console.warn(`with-env: no .env at ${envFile}; using the current environment only`);
 
 const [cmd, ...rawArgs] = process.argv.slice(2);
 if (!cmd) {
@@ -31,5 +35,14 @@ if (missing.size) {
   process.exit(2);
 }
 
-const r = spawnSync(cmd, args, { stdio: "inherit", env: process.env });
-process.exit(r.status ?? 1);
+const child = spawn(cmd, args, { stdio: "inherit", env: process.env });
+for (const signal of ["SIGINT", "SIGTERM"]) {
+  process.on(signal, () => child.kill(signal));
+}
+child.once("error", () => {
+  console.error(`with-env: could not launch ${cmd}`);
+  process.exitCode = 1;
+});
+child.once("exit", (code, signal) => {
+  process.exitCode = code ?? (signal === "SIGINT" ? 130 : signal === "SIGTERM" ? 143 : 1);
+});

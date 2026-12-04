@@ -15,10 +15,14 @@ import {CappedTreasury, LEASE_RECORD} from "../src/CappedTreasury.sol";
 ///           GUARD_ALLOWED_OUT (comma-separated), TREASURY_GUARD_MIN_OUT_BPS, TREASURY_GUARD_WINDOW_SEC
 contract DeployTreasuryGuard is Script {
     function run() external {
+        require(block.chainid == vm.envUint("DEPLOY_CHAIN_ID"), "wrong deployment chain");
         uint256 deployerKey = vm.envUint("GUARD_DEPLOYER_KEY");
         string memory capName = vm.envString("GUARD_CAP_NAME");
         uint256 capAge = vm.envUint("TREASURY_GUARD_MAX_CAP_AGE_SEC");
         require(capAge > 0 && capAge <= type(uint64).max, "invalid cap age");
+        uint256 minOutBps = vm.envUint("TREASURY_GUARD_MIN_OUT_BPS");
+        uint256 window = vm.envUint("TREASURY_GUARD_WINDOW_SEC");
+        require(minOutBps <= 10_000 && window > 0 && window <= type(uint64).max, "invalid treasury limits");
         CappedTreasury.Init memory p = CappedTreasury.Init({
             owner: vm.envAddress("TREASURY_OWNER_ADDRESS"),
             agent: vm.addr(vm.envUint("TREASURY_AGENT_KEY")),
@@ -30,8 +34,8 @@ contract DeployTreasuryGuard is Script {
             capNode: vm.ensNamehash(capName),
             capKey: LEASE_RECORD,
             allowedOut: vm.envAddress("GUARD_ALLOWED_OUT", ","),
-            minOutBps: uint16(vm.envUint("TREASURY_GUARD_MIN_OUT_BPS")),
-            window: uint64(vm.envUint("TREASURY_GUARD_WINDOW_SEC")),
+            minOutBps: uint16(minOutBps),
+            window: uint64(window),
             maxCapAge: uint64(capAge)
         });
 

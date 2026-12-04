@@ -5,6 +5,7 @@
 //   resolver of the agent's ENS name   deployments/ens-<ENS_NETWORK>.names.json
 //   agent ENS name                     <TREASURY_GUARD_ENS_LABEL>.<parent>
 //   allowed output tokens              the non-native tokens of TREASURY_TOKENS
+import { checkTestnet } from "./testnet-deploy.mjs";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -22,11 +23,9 @@ if (missing.length) {
   process.exit(1);
 }
 const names = JSON.parse(readFileSync(join(root, "deployments", `ens-${process.env.ENS_NETWORK}.names.json`), "utf8"));
-const chain = spawnSync("cast", ["chain-id", "--rpc-url", process.env.TREASURY_RPC_URL], { encoding: "utf8" });
-const chainId = Number(chain.stdout?.trim());
-if (chain.status !== 0 || chainId !== names.chainId || chainId !== Number(process.env.TREASURY_CHAIN_ID) || chainId === 1) {
-  console.error("deploy-treasury-guard: expected a treasury testnet matching the ENS names manifest");
-  process.exit(1);
+const chainId = checkTestnet(process.env.TREASURY_RPC_URL, "sepolia");
+if (chainId !== names.chainId || chainId !== Number(process.env.TREASURY_CHAIN_ID)) {
+  throw new Error("deploy-treasury-guard: Sepolia RPC, chain setting and ENS names manifest must agree");
 }
 const capName = `${process.env.TREASURY_GUARD_ENS_LABEL}.${names.parent}`;
 const dns = Buffer.concat([...capName.split(".").map((l) => Buffer.concat([Buffer.from([Buffer.byteLength(l)]), Buffer.from(l)])), Buffer.from([0])]);
@@ -40,6 +39,7 @@ if (allowedOut.length === 0) {
 
 const env = {
   ...process.env,
+  DEPLOY_CHAIN_ID: String(chainId),
   GUARD_DEPLOYER_KEY: process.env.BUILDER_KEY,
   GUARD_CAP_RESOLVER: names.resolver,
   GUARD_CAP_NAME: capName,

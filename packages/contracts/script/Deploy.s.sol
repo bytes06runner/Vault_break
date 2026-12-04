@@ -15,6 +15,7 @@ import {ScoreRegistry} from "../src/ScoreRegistry.sol";
 ///         Run from the contracts package: pnpm deploy:hedera-testnet
 contract Deploy is Script {
     function run() external {
+        require(block.chainid == vm.envUint("DEPLOY_CHAIN_ID"), "wrong deployment chain");
         uint256 deployerKey = vm.envUint("HEDERA_DEPLOYER_KEY");
         address operator = vm.envAddress("VAULT_OPERATOR_ADDRESS");
         address treasury = vm.envAddress("PROTOCOL_TREASURY_ADDRESS");

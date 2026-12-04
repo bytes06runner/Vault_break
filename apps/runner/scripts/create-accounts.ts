@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { chmodSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { AccountCreateTransaction, AccountId, Client, Hbar, PrivateKey } from "@hiero-ledger/sdk";
@@ -21,13 +21,26 @@ for (const k of ["builder-hbar", "attacker-hbar", "treasury-hbar"] as const) {
 }
 
 const env = loadEnv(["HEDERA_NETWORK", "HEDERA_OPERATOR_ID", "HEDERA_OPERATOR_KEY", "VAULT_OPERATOR_ADDRESS", "HASHSCAN_BASE_URL"]);
+if (env.HEDERA_NETWORK !== "testnet") throw new Error("create-accounts requires Hedera testnet");
 const operatorKey = PrivateKey.fromStringECDSA(env.HEDERA_OPERATOR_KEY);
 const derived = `0x${operatorKey.publicKey.toEvmAddress()}`.toLowerCase();
 if (derived !== env.VAULT_OPERATOR_ADDRESS.toLowerCase()) {
   throw new Error(`HEDERA_OPERATOR_KEY belongs to ${derived}, not VAULT_OPERATOR_ADDRESS ${env.VAULT_OPERATOR_ADDRESS}. Check the key you pasted.`);
 }
 const client = Client.forName(env.HEDERA_NETWORK).setOperator(AccountId.fromString(env.HEDERA_OPERATOR_ID), operatorKey);
-const envSet = join(findRepoRoot(), "scripts", "env-set.mjs");
+const envFile = join(findRepoRoot(), ".env");
+
+function save(updates: Record<string, string>) {
+  let content = readFileSync(envFile, "utf8");
+  for (const [key, value] of Object.entries(updates)) {
+    const line = new RegExp(`^${key}=.*$`, "m");
+    content = line.test(content) ? content.replace(line, () => `${key}=${value}`) : `${content.trimEnd()}\n${key}=${value}\n`;
+  }
+  const next = `${envFile}.accounts.tmp`;
+  writeFileSync(next, content, { mode: 0o600 });
+  chmodSync(next, 0o600);
+  renameSync(next, envFile);
+}
 
 async function create(role: string, hbar: string): Promise<{ id: string; evm: string; key: string }> {
   const key = PrivateKey.generateECDSA();
@@ -48,16 +61,16 @@ const has = (k: string) => Boolean(process.env[k]?.trim());
 if (has("PROTOCOL_TREASURY_ADDRESS")) console.log("protocol treasury: already set, skipped");
 else {
   const a = await create("protocol treasury", values["treasury-hbar"]!);
-  execFileSync("node", [envSet, `PROTOCOL_TREASURY_ADDRESS=${a.evm}`, `PROTOCOL_TREASURY_ACCOUNT_ID=${a.id}`, `PROTOCOL_TREASURY_KEY=${a.key}`], { stdio: "inherit" });
+  save({ PROTOCOL_TREASURY_ADDRESS: a.evm, PROTOCOL_TREASURY_ACCOUNT_ID: a.id, PROTOCOL_TREASURY_KEY: a.key });
 }
 if (has("BUILDER_KEY")) console.log("builder: already set, skipped");
 else {
   const a = await create("builder", values["builder-hbar"]!);
-  execFileSync("node", [envSet, `BUILDER_KEY=${a.key}`, `BUILDER_ACCOUNT_ID=${a.id}`], { stdio: "inherit" });
+  save({ BUILDER_KEY: a.key, BUILDER_ACCOUNT_ID: a.id });
 }
 if (has("ATTACKER_KEY")) console.log("attacker: already set, skipped");
 else {
   const a = await create("attacker", values["attacker-hbar"]!);
-  execFileSync("node", [envSet, `ATTACKER_KEY=${a.key}`, `ATTACKER_ACCOUNT_ID=${a.id}`], { stdio: "inherit" });
+  save({ ATTACKER_KEY: a.key, ATTACKER_ACCOUNT_ID: a.id });
 }
 client.close();
