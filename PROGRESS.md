@@ -2,7 +2,7 @@
 
 ## Continuity release history
 
-The original prototype included the Hedera arenas, x402 settlement, HCS evidence, ScoreGatedWallet, the first Sepolia treasury guard, ENS and ERC-8004 identity, and the web interface. The Continuity checkout began on December 4, 2026. The expiring cross-chain allowance, source-block provenance, and expiry display were built in this checkout.
+The original prototype included the Hedera arenas, x402 settlement, HCS evidence, ScoreGatedWallet, the first Sepolia treasury guard, ENS and ERC-8004 identity, and the web interface. The Continuity checkout began on December 4, 2026. The expiring cross-chain allowance, source-block provenance, and expiry display were built in this checkout. The [README](README.md#continuity-release) links the dated baseline and event diff.
 
 ## December 4, 2026
 
@@ -53,3 +53,8 @@ The public testnet preview connects to the self-hosted web app and runner throug
 - [Expired allowance refusal](https://sepolia.etherscan.io/tx/0x3fa42c1eac7758c26d5b1bdd078c3e5aaec8ca40021fdef56a557d01f4d20fcf): after pausing the writer, Sepolia showed status 4 and zero effective allowance. The same trade size reverted. The guard still reported 24 cents charged and Hedera block 43928510.
 - [Renewed allowance](https://sepolia.etherscan.io/tx/0x1818aafe40093f1d2d900dc58834113c58b1252cdf92cc9c5a99291aa6921c80): Hedera block 43928623 restored the effective 118-cent limit, with 94 cents still available after the first charge. The [next Uniswap swap](https://sepolia.etherscan.io/tx/0xbaacf0826b13dcb79c43ddd561081afc61ca55d11bd9c08baabffaa59ac006eb) succeeded. The expiry refusal was decoded as `CapInactive(4)` by a historical read of the same transaction.
 - Live screenshots: [allowance active](docs/proof/sepolia-treasury-active.png) and [same record expired](docs/proof/sepolia-treasury-expired.png). The independent reviewer confirmed the public API and Sepolia contract agreed on expiry, and the public event stream delivered its heartbeat through Caddy and the tunnel.
+
+## December 5, 2026
+
+- Rechecked the public preview and both testnet arenas. Independently read the Hedera payment, HCS refusal, and five Sepolia transaction receipts. All 227 local tests, TypeScript checks, and the hardcoded-value check passed.
+- Published the [judge-facing rehearsal](docs/DEMO.md), [AI development and attribution notes](docs/BUILD_NOTES.md), sponsor code links, and the [MIT license](LICENSE). Prepared a 1080p demo edit and narration script locally. The human voiceover and dashboard submissions are pending.

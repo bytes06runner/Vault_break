@@ -29,6 +29,10 @@ Written while building Vaultbreak's treasury arena, where an AI agent manages a 
 12. **Sepolia pool prices are far from market.** ETH→USDC on Sepolia quotes about 32,000 USDC per ETH while Chainlink ETH/USD reads about 1,743. Any oracle-checked guard (ours values swaps in USD at the Chainlink price) has to treat testnet output as unrelated to price. One line in the testnet section saying testnet pools are not price-anchored would set expectations.
 13. **The docs moved to developers.uniswap.org** with 301/303 redirects (including an `llms.mdx` form). Redirects work, but scripts that fetch docs directly hit them; the old `docs.uniswap.org` links in guides are worth updating.
 
+## Guarded Sepolia deployment · December 4, 2026
+
+Our guard accepts calldata only for the deployed Universal Router. For the testnet deployment, we pinned the API's `x-universal-router-version` on both the quote and swap requests and checked the returned transaction's `to` address before forwarding its calldata. This allowed the same route to be quoted and executed by our guard on Sepolia. A machine-readable listing of chain IDs, router versions, and deployed addresses, plus the resolved router version in each response, would let integrators verify the whole path automatically. [API client](apps/runner/src/treasury/uniswap.ts) · [Testnet swap and expiry receipts](PROGRESS.md#live-treasury-allowance-rehearsal)
+
 ## Wishlist for agent builders
 
 - A `dryRun` flag on `/swap` that returns the decoded effects (token in/out, recipient, min out) so an agent's harness can check a swap against its own policy before signing.

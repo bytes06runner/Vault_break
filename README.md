@@ -42,6 +42,11 @@ A live 1 HBAR x402 payment produced HCS order 3 and an on-chain verdict in [the 
 
 The screenshots show the live Sepolia contract reading the same ENS record. At expiry the effective allowance dropped to zero while the treasury held its assets and retained the 24 cents already charged. See the [Capped Treasurer arena](https://steed-unwieldy-carded.ngrok-free.dev/arenas/1) and [testnet receipts](PROGRESS.md#live-treasury-allowance-rehearsal).
 
+## Continuity release
+
+- **Pre-event prototype.** Hedera arenas, paid x402 challenges, HCS evidence, ScoreGatedWallet, ENS and ERC-8004 identity, the initial Sepolia treasury guard, and the web interface. [Baseline import](https://github.com/bytes06runner/Vault_break/commit/a60e5131683d857390a227a001e26512b03b2989)
+- **Built during Agentic Markets.** The expiring cross-chain allowance, pinned Hedera provenance, delegated ENS publication, Sepolia swap enforcement with spending preserved across renewal, and treasury freshness in the existing UI. The release deployed and exercised the full path on testnet. [In-event changes](https://github.com/bytes06runner/Vault_break/compare/a60e5131683d857390a227a001e26512b03b2989...d2dd173c027b0108e6c37bc20867a3938b398ccf) · [Testnet demo and receipts](docs/DEMO.md)
+
 ## Run and verify
 
 Use Node 24, pnpm, and Foundry from the repository root.
@@ -58,9 +63,11 @@ pnpm check:hardcode
 - [Testnet setup and rehearsal](docs/SETUP.md)
 - [Protocol specification and wire format](docs/SPEC.md)
 - [Hedera allowance publisher](apps/runner/src/ens/capRelay.ts)
-- [Treasury contract](packages/contracts/src/CappedTreasury.sol) and [Uniswap Trading API integration](apps/runner/src/treasury/uniswap.ts)
+- [Treasury allowance and swap enforcement](https://github.com/bytes06runner/Vault_break/blob/d2dd173c027b0108e6c37bc20867a3938b398ccf/packages/contracts/src/CappedTreasury.sol#L174-L219) and [Uniswap Trading API integration](https://github.com/bytes06runner/Vault_break/blob/d2dd173c027b0108e6c37bc20867a3938b398ccf/apps/runner/src/treasury/uniswap.ts#L92-L124)
 - [End-to-end allowance test](apps/runner/test/pipeline.anvil.test.ts)
 - [Deployment evidence and current status](PROGRESS.md)
 - [Uniswap developer feedback](FEEDBACK.md)
 
-See the [release history](PROGRESS.md#continuity-release-history) for the prototype and subsequent changes.
+See the [technical release history](PROGRESS.md#continuity-release-history) and [AI-assisted development notes](docs/BUILD_NOTES.md).
+
+Vaultbreak is released under the [MIT License](LICENSE).
