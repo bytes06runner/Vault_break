@@ -34,6 +34,8 @@ The cross-chain allowance relies on the authorized publisher and ENS resolver ow
 
 A live 1 HBAR x402 payment produced HCS order 3 and an on-chain verdict in [the Guarded arena](https://steed-unwieldy-carded.ngrok-free.dev/arenas/0).
 
+The wallet button is available on the homepage and inside each open arena. Connect a Hedera testnet wallet through HashPack or a WalletConnect QR, then review the live quote before approving payment. [Browser walkthrough](docs/DEMO.md#try-a-paid-review-in-the-browser)
+
 ## Treasury interface
 
 | Active allowance | Expired allowance |

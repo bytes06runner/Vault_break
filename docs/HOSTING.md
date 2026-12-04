@@ -18,6 +18,14 @@ caddy run --config ops/Caddyfile --envfile "$VAULTBREAK_CADDY_ENV"
 
 Keep exactly one runner active for an operator and registry. Quotes and queue locks are process-local. Back up the payment journal, refund transaction journal and private configs under `RUNNER_DATA_DIR`. Preserve them across restarts and upgrades of the same deployment. Use a separate directory for a new chain, factory, registry, or operator.
 
+## No-cost testnet option
+
+Northflank Sandbox advertises two always-on services and requires a payment method for account verification. Confirm the project and an attachable persistent volume are included at zero charge before using it for a live migration. Render's free services spin down and their local changes are lost on shutdown, so they cannot host the current payment journal or continuously renew the treasury allowance. [Northflank Sandbox](https://northflank.com/pricing) · [Render free limits](https://render.com/docs/free)
+
+Use the repository root as the Docker build context and [ops/Dockerfile](../ops/Dockerfile) for both services. The `runner` target needs the existing runner-scoped runtime settings, one replica, a project-private HTTP port matching `RUNNER_PORT`, and a persistent mount writable by the service user. The `web` target needs the project's internal runner URL and public Reown project ID at build time. Publish only its HTTP port. The web forwards the browser's API traffic to the runner on the same public origin. [Docker build stages](https://northflank.com/docs/v1/application/build/build-with-a-dockerfile) · [Private ports and managed HTTPS](https://northflank.com/docs/v1/application/network/configure-ports)
+
+Use the state transfer and cutover steps below with the generated public URL. Confirm the Reown domain allowlist, public readiness, a browser wallet pairing, and journal retention across a restart before replacing the existing preview URL.
+
 ## Managed hosting without a domain
 
 [render.yaml](../render.yaml) provisions a public Next.js service and a private runner in the same Render workspace. The web service gets an HTTPS address from Render and forwards `/runner/*` through its private connection. The runner has its own persistent disk at the configured data directory. The laptop and Cloudflare Tunnel are outside this request path. The Blueprint uses two paid Starter instances and a 1 GB disk. Review the live cost estimate before provisioning. [Blueprint reference](https://render.com/docs/blueprint-spec) · [Persistent disks](https://render.com/docs/disks) · [Pricing](https://render.com/pricing)

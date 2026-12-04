@@ -20,6 +20,8 @@ Start with the [production host instructions](HOSTING.md) to move the web app an
 
 - [HOSTING.md](HOSTING.md) has the self-hosted layout, service settings and verification checklist. The public preview uses the developer Mac and the allowlisted tunnel domain.
 - A [Render Blueprint](../render.yaml) is ready for a public HTTPS web service and private runner with a persistent disk. Cloud activation needs a connected Render workspace and billing approval. Restore the existing runner data before cutover and keep one active runner for the deployment.
+- The current hosting constraint is zero spend. [Northflank Sandbox packaging](HOSTING.md#no-cost-testnet-option) has separate web and runner image targets. Validate included storage and zero billing in the workspace before moving state.
+- Browser wallets use one shared testnet session across the homepage and arenas. Visitors can pair before requesting a quote, disconnect in the header, and restore a pending receipt lookup after reloading in the same tab. [Browser walkthrough](DEMO.md#try-a-paid-review-in-the-browser)
 - `/ready/treasury` reports read failures, old target heads and lapsed managed allowances without changing the Hedera readiness contract. Quote admission has configurable client, arena and global limits.
 - Arena discovery retries missing HCS announcements and keeps polls serialized. The payment journal records the signed transfer identity before settlement. The runner can reconcile a confirmed payment or HCS order when acknowledgments are lost. Unresolved HCS submissions and vault writes require operator review.
 - The public runner uses only a delegated ENS writer. The builder publishes the owner-controlled identity records manually after registering or changing an arena.

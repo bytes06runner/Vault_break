@@ -24,4 +24,12 @@ The treasury's **Allowance evidence** panel shows the three live reads a judge c
 - **Who can publish an allowance?** An authorized writer attests to Hedera state through an ENS resolver. The design trusts the publisher and resolver owner to report the correct Hedera snapshot. Sepolia independently enforces the record's freshness and the contract's configured maximum age. Treasury owners retain administrative control.
 - **What happens during an outage?** A valid record remains effective until expiry. Once it expires, the treasury rejects new swaps. A fresh record restores only the unspent allowance for the current window.
 
+## Try a paid review in the browser
+
+Open an arena to browse the live bounty and public transcript. To submit a review, choose **Connect wallet** in the header or arena, then use the HashPack extension or scan the WalletConnect QR with a compatible Hedera wallet. Pair a Hedera testnet account. The account stays connected as you move between pages, and you can disconnect it from the header.
+
+![The Connect wallet controls on the public Guarded arena](proof/browser-wallet-entry.png)
+
+Enter a review message and select **Get price**. The arena shows its HBAR quote before you select **Pay & submit**. Your wallet asks for approval of the quoted testnet transfer. The receipt shows the confirmed HCS order, or the transaction reference while the runner waits for confirmation. Reopening the page in the same tab resumes that receipt lookup. Reading the site, pairing, and requesting a quote require no payment. [Live Guarded arena](https://steed-unwieldy-carded.ngrok-free.dev/arenas/0)
+
 See the [specification](SPEC.md), [deployment evidence](../PROGRESS.md#live-treasury-allowance-rehearsal), and [testnet rehearsal runbook](SETUP.md#rehearse-the-expiring-treasury-allowance).

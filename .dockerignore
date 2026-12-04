@@ -1,0 +1,10 @@
+.git
+**/node_modules
+**/.next
+**/.runner-data
+**/.env*
+**/.npmrc
+packages/contracts/out
+packages/contracts/cache
+packages/contracts/broadcast
+docs/proof
