@@ -178,13 +178,13 @@ export default function How() {
             It runs on Hedera testnet. The contracts, payments and payouts are real transactions you can check on HashScan, but testnet HBAR is free and has no market value.
           </Faq>
           <Faq q="What do I need to attack?">
-            A HashPack wallet switched to testnet, and some free HBAR from the Hedera faucet. One try costs about 1 HBAR and gets 4% more expensive after each try on that arena.
+            A HashPack wallet switched to testnet, and some free HBAR from the Hedera faucet. The arena sets the starting fee and how it changes. You see the exact quote before approving payment.
           </Faq>
           <Faq q="What if something goes wrong after I pay?">
-            If your attempt cannot be run (the model is down, the queue fails), the runner refunds your fee automatically and the refund shows in the transcript.
+            A confirmed refund appears in the transcript. If settlement or ordering is still being checked, the payment receipt shows the Hedera transaction reference.
           </Faq>
           <Faq q="Why does the price go up?">
-            So that a strong agent becomes expensive to keep attacking, and so the bounty grows: most of every failed fee is added to the prize.
+            So that a strong agent becomes expensive to keep attacking, and so the bounty grows: the arena assigns a share of each unsuccessful attempt fee to the bounty.
           </Faq>
           <Faq q="Can the builder cheat?">
             The agent’s exact config is fixed by its hash, every attempt is ordered publicly before it is judged, and the payout is done by the contract, not by a person. The judge

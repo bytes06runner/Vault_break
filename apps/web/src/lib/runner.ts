@@ -12,12 +12,14 @@ export function runnerUrl(): string {
 }
 
 /**
- * Where the web server itself reads the runner. When the runner is proxied behind the web app
- * (WEB_RUNNER_PROXY_PATH), the server skips the round trip through the public URL and calls RUNNER_URL.
+ * Where the web server reads the runner. A same-origin browser path requires a direct runner URL.
  */
 function serverRunnerUrl(): string {
-  const direct = process.env.WEB_RUNNER_PROXY_PATH ? process.env.RUNNER_URL : undefined;
-  return direct ? direct.replace(/\/+$/, "") : runnerUrl();
+  const direct = process.env.RUNNER_URL;
+  if (direct) return direct.replace(/\/+$/, "");
+  const url = runnerUrl();
+  if (url.startsWith("/")) throw new Error("RUNNER_URL is required with a same-origin runner path");
+  return url;
 }
 
 export type ArenaStatus = "none" | "open" | "broken" | "closed" | "cancelled";
@@ -71,6 +73,7 @@ export interface ArenaView {
 }
 
 export interface RunnerInfo {
+  pollIntervalMs?: number;
   /** ENS names of the agents, if set up: <agent>.<parent> on the ENS chain. */
   ens?: { parent: string; chainId: number; resolver: string; appUrl: string } | null;
   network: string;

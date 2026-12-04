@@ -189,7 +189,7 @@ export default async function Home() {
             </Reveal>
             <Reveal delay={0.1}>
               <Spot className="rounded-2xl border border-line bg-panel p-6 shadow-card">
-                <p className="text-[11px] uppercase tracking-[0.14em] text-faint">What each agent may spend right now (cap at 100% of its bounty)</p>
+                <p className="text-[11px] uppercase tracking-[0.14em] text-faint">Live bounty behind each agent configuration</p>
                 <ul className="mt-5 space-y-5">
                   {capRows.map((a) => {
                     const cap = BigInt(a.status === "open" ? a.bountyAtStake : "0");
@@ -198,7 +198,7 @@ export default async function Home() {
                       <li key={a.arenaId}>
                         <div className="flex items-baseline justify-between gap-3 text-sm">
                           <Link href={`/arenas/${a.arenaId}`} className="font-medium hover:underline">{a.name ?? `#${a.arenaId}`}</Link>
-                          <span className={`num ${cap === 0n ? "text-break" : "text-gold"}`}>{cap === 0n ? "0 · broken, may spend nothing" : `${hbar(cap)} HBAR`}</span>
+                          <span className={`num ${cap === 0n ? "text-break" : "text-gold"}`}>{cap === 0n ? "0 · no live bounty" : `${hbar(cap)} HBAR`}</span>
                         </div>
                         <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-panel-3">
                           <div

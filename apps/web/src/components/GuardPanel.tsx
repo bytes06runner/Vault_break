@@ -23,12 +23,13 @@ const utc = (seconds: number) => new Date(seconds * 1000).toISOString().replace(
  * The Uniswap treasury's guard: every swap the agent makes goes through it, is valued at the Chainlink
  * price and is refused on chain once it would pass the limit the contract reads from the agent's ENS name.
  */
-export function GuardPanel({ g, explorer, ensAppUrl }: { g: GuardView; explorer: string | null; ensAppUrl: string | null }) {
+export function GuardPanel({ g, stale = false, explorer, ensAppUrl }: { g: GuardView; stale?: boolean; explorer: string | null; ensAppUrl: string | null }) {
   const locked = BigInt(g.capCents) === 0n;
   return (
     <section className="overflow-hidden rounded-2xl border border-line bg-panel shadow-card">
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-3.5">
         <h2 className="text-[11px] font-semibold uppercase tracking-[0.16em] text-mute">Uniswap guard · capped by the bounty</h2>
+        {stale ? <span role="status" className="text-xs text-break">Showing last reading · refresh unavailable</span> : null}
         {explorer ? (
           <a className="num text-xs text-link underline decoration-link/40 underline-offset-4" href={`${explorer}/address/${g.address}`} target="_blank" rel="noreferrer">
             CappedTreasury {shortHash(g.address, 4)} ↗
@@ -55,7 +56,7 @@ export function GuardPanel({ g, explorer, ensAppUrl }: { g: GuardView; explorer:
           {g.lease ? (
             <p className="text-xs">
               <span className={locked ? "text-break" : "text-survive"}>
-                {g.lease.state === "active" && locked ? "Zero allowance" : leaseLabels[g.lease.state]}
+                {stale ? `Last status · ${leaseLabels[g.lease.state]}` : g.lease.state === "active" && locked ? "Zero allowance" : leaseLabels[g.lease.state]}
               </span>
               {g.lease.expiresAt !== null ? (
                 <span className="num text-faint"> · {g.lease.state === "expired" ? "Expired" : "Expires"} {utc(g.lease.expiresAt)}</span>

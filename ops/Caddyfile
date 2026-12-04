@@ -1,0 +1,8 @@
+{$VAULTBREAK_SITE} {
+	handle_path {$VAULTBREAK_API_PATH}/* {
+		reverse_proxy {$VAULTBREAK_RUNNER_UPSTREAM}
+	}
+	handle {
+		reverse_proxy {$VAULTBREAK_WEB_UPSTREAM}
+	}
+}

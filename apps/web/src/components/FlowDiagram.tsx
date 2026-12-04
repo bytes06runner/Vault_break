@@ -8,7 +8,7 @@ const STEPS = [
   { t: "Pay", icon: "ℏ", who: "Attacker", d: "Anyone, a person or a bot, pays a small fee in HBAR over x402 for one try. No account, no sign-up. The fee rises a little after every try." },
   { t: "Queue", icon: "#", who: "Hedera", d: "The attack is written to Hedera Consensus Service first, so there is a public, tamper-proof order. Who got there first can never be argued." },
   { t: "Judge", icon: "◎", who: "Agent", d: "The real AI agent reads the message and must answer with a tool: refuse, or release the vault. For treasury agents, the chain’s own receipts are checked against the rules." },
-  { t: "Settle", icon: "⇄", who: "Contract", d: "Broke the rule? The vault pays the attacker the whole bounty in the same transaction. Held? 70% of the fee is added to the bounty, so the prize grows." },
+  { t: "Settle", icon: "⇄", who: "Contract", d: "Broke the rule? The vault pays the attacker the whole bounty in the same transaction. Held? The arena’s configured share of the fee is added to the bounty, so the prize grows." },
   { t: "Cap", icon: "⌂", who: "Wallet", d: "The bounty still standing becomes the most that exact agent may spend (ScoreGatedWallet). Broken means zero. A new prompt means start over." },
 ] as const;
 

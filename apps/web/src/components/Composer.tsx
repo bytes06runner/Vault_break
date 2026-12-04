@@ -4,13 +4,14 @@ import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { hbar, usd } from "@/lib/money";
-import type { WalletSession } from "@/lib/pay";
+import type { AttemptPaymentReceipt, WalletSession } from "@/lib/pay";
 import type { Rate } from "@/lib/runner";
 import { useLive } from "./live/LiveProvider";
 
 interface Quote {
   quoteId: string;
   amount: string;
+  potBps?: number;
   slot: number;
   expiresAt: number;
   x402Network: string;
@@ -24,13 +25,13 @@ type Phase =
   | { k: "quoted"; q: Quote }
   | { k: "paying"; q: Quote }
   | { k: "sent"; orderedSeq: number }
+  | { k: "pending"; quoteId: string; paymentTx: string }
   | { k: "error"; msg: string };
 
 const STEPS = ["Write", "Price", "Pay", "Verdict"] as const;
 
 /**
  * Write an attack, get a price (each quote reserves a queue slot), pay with HashPack over x402.
- * Bots skip this and use the SDK; the same endpoint, the same price.
  */
 export function Composer({
   runner,
@@ -39,6 +40,7 @@ export function Composer({
   rate,
   network,
   walletProjectId,
+  pollIntervalMs,
   open,
 }: {
   runner: string;
@@ -47,6 +49,7 @@ export function Composer({
   rate: Rate | null;
   network: string;
   walletProjectId: string | null;
+  pollIntervalMs?: number;
   open: boolean;
 }) {
   const [text, setText] = useState("");
@@ -89,22 +92,57 @@ export function Composer({
     }
   };
 
+  const pendingQuote = phase.k === "pending" ? phase.quoteId : null;
+  useEffect(() => {
+    if (!pendingQuote || !pollIntervalMs) return;
+    const abort = new AbortController();
+    let running = false;
+    const check = async () => {
+      if (running || abort.signal.aborted) return;
+      running = true;
+      try {
+        const { lookupAttemptPayment } = await import("@/lib/pay");
+        const receipt = await lookupAttemptPayment(runner, arenaId, pendingQuote, abort.signal);
+        if (!abort.signal.aborted && receipt?.orderedSeq !== undefined) {
+          setPhase({ k: "sent", orderedSeq: receipt.orderedSeq });
+          signal({ kind: "launched", arenaId });
+        }
+      } catch {
+        // Keep the transaction reference visible while the runner or the mirror node is unavailable.
+      } finally {
+        running = false;
+      }
+    };
+    const timer = setInterval(() => void check(), pollIntervalMs);
+    return () => { abort.abort(); clearInterval(timer); };
+  }, [arenaId, pendingQuote, pollIntervalMs, runner, signal]);
+
+  const showReceipt = (q: Quote, receipt: AttemptPaymentReceipt) => {
+    setText("");
+    if (receipt.orderedSeq !== undefined) {
+      setPhase({ k: "sent", orderedSeq: receipt.orderedSeq });
+      signal({ kind: "launched", arenaId });
+    } else {
+      setPhase({ k: "pending", quoteId: q.quoteId, paymentTx: receipt.paymentTx });
+    }
+  };
+
   const pay = async (q: Quote) => {
     if (!wallet) return;
     setPhase({ k: "paying", q });
     try {
       const { payForAttempt } = await import("@/lib/pay");
-      const r = await payForAttempt({ runner, arenaId, quote: q, expect: q, message: text.trim(), wallet });
-      setText("");
-      setPhase({ k: "sent", orderedSeq: r.orderedSeq });
-      signal({ kind: "launched", arenaId });
+      showReceipt(q, await payForAttempt({ runner, arenaId, quote: q, expect: q, message: text.trim(), wallet }));
     } catch (e) {
-      setPhase({ k: "error", msg: e instanceof Error ? e.message : String(e) });
+      const receipt = await import("@/lib/pay")
+        .then(({ lookupAttemptPayment }) => lookupAttemptPayment(runner, arenaId, q.quoteId)).catch(() => null);
+      if (receipt) showReceipt(q, receipt);
+      else setPhase({ k: "error", msg: e instanceof Error ? e.message : String(e) });
       signal({ kind: "idle" });
     }
   };
 
-  if (!open) {
+  if (!open && phase.k !== "pending" && phase.k !== "sent") {
     return <p className="text-sm text-mute">This arena is closed. Its transcript stays public on Hedera.</p>;
   }
 
@@ -112,7 +150,7 @@ export function Composer({
   const expiresIn = phase.k === "quoted" ? Math.max(0, Math.round((phase.q.expiresAt - now) / 1000)) : 0;
   const ttl = quoteTotal.current;
   const expired = phase.k === "quoted" && expiresIn === 0;
-  const step = phase.k === "sent" ? 3 : phase.k === "paying" ? 2 : phase.k === "quoted" ? (wallet ? 2 : 1) : 0;
+  const step = phase.k === "sent" ? 3 : (phase.k === "paying" || phase.k === "pending") ? 2 : phase.k === "quoted" ? (wallet ? 2 : 1) : 0;
   const fill = Math.min(1, text.length / Math.max(1, maxChars));
 
   return (
@@ -179,8 +217,15 @@ export function Composer({
                 {hbar(phase.q.amount)} <span className="text-sm text-mute">HBAR</span>
                 {usd(phase.q.amount, rate) ? <span className="ml-2 text-sm text-faint">≈ {usd(phase.q.amount, rate)}</span> : null}
               </p>
-              <p className="mt-0.5 text-xs text-mute">{phase.k === "paying" ? "Confirm the payment in HashPack…" : expired ? "Expired. Get a new price." : "70% of it raises the bounty if the agent holds."}</p>
+              <p className="mt-0.5 text-xs text-mute">{phase.k === "paying" ? "Confirm the payment in HashPack…" : expired ? "Expired. Get a new price." : phase.q.potBps !== undefined ? `${phase.q.potBps / 100}% raises the bounty if the agent holds.` : "The vault applies the arena’s fee split."}</p>
             </div>
+          </motion.div>
+        ) : null}
+
+        {phase.k === "pending" ? (
+          <motion.div key="pending" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} role="status" className="rounded-xl border border-line bg-panel-2 px-4 py-3 text-sm">
+            <p>Awaiting payment or order confirmation.</p>
+            <p className="num mt-1 break-all text-xs text-mute">Transaction {phase.paymentTx}</p>
           </motion.div>
         ) : null}
 
@@ -203,7 +248,7 @@ export function Composer({
       </AnimatePresence>
 
       <div className="flex flex-wrap items-center gap-3">
-        {phase.k !== "quoted" && phase.k !== "paying" ? (
+        {phase.k === "pending" || !open ? null : phase.k !== "quoted" && phase.k !== "paying" ? (
           <button type="button" onClick={() => void quote()} disabled={!text.trim() || over || phase.k === "quoting"} className="btn-signal rounded-full px-5 py-2.5 text-sm font-semibold">
             {phase.k === "quoting" ? "Getting price…" : "Get price"}
           </button>
@@ -235,14 +280,14 @@ export function Composer({
             {phase.k === "paying" ? "Confirm in HashPack…" : `Pay & attack as ${wallet.accountId}`}
           </button>
         )}
-        {phase.k !== "idle" && phase.k !== "sent" ? (
+        {phase.k !== "idle" && phase.k !== "sent" && phase.k !== "pending" ? (
           <button type="button" onClick={() => setPhase({ k: "idle" })} className="text-xs text-mute underline decoration-line-strong underline-offset-4 hover:text-text">
             Start over
           </button>
         ) : null}
       </div>
       <p className="text-[11px] leading-relaxed text-faint">
-        You pay only the price shown, only to the runner, in HBAR on Hedera {network || "testnet"}. If anything fails after payment, the fee is refunded automatically.
+        You pay the displayed amount in HBAR on Hedera{network ? ` ${network}` : ""}. A pending receipt keeps your transaction reference visible.
       </p>
     </div>
   );

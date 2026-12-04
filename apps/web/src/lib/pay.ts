@@ -92,6 +92,18 @@ export async function connectHashPack(opts: { projectId: string; network: string
  * Pays for one attempt with the connected wallet. Refuses to pay anything other than exactly the
  * quoted amount, in HBAR, to the runner's advertised payTo, on the runner's network.
  */
+export interface AttemptPaymentReceipt {
+  state: "payment_pending" | "settled" | "ordering" | "ordered";
+  orderedSeq?: number;
+  paymentTx: string;
+  topicId?: string;
+}
+
+export async function lookupAttemptPayment(runner: string, arenaId: number, quoteId: string, signal?: AbortSignal) {
+  const res = await fetch(`${runner}/arenas/${arenaId}/attempts/${encodeURIComponent(quoteId)}`, { cache: "no-store", signal });
+  return res.ok ? await res.json() as AttemptPaymentReceipt : null;
+}
+
 export async function payForAttempt(opts: {
   runner: string;
   arenaId: number;
@@ -99,7 +111,7 @@ export async function payForAttempt(opts: {
   expect: { x402Network: string; asset: string; payTo: string };
   message: string;
   wallet: WalletSession;
-}): Promise<{ orderedSeq: number; paymentTx: string; topicId: string }> {
+}): Promise<AttemptPaymentReceipt> {
   const [{ x402Client }, { wrapFetchWithPayment }, { ExactHederaScheme }] = await Promise.all([
     import("@x402/core/client"),
     import("@x402/fetch"),
@@ -119,7 +131,10 @@ export async function payForAttempt(opts: {
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ message: opts.message, attackerKind: "human" }),
   });
-  const body = (await res.json().catch(() => ({}))) as { orderedSeq?: number; paymentTx?: string; topicId?: string; error?: string };
-  if (res.status !== 202 || body.orderedSeq === undefined) throw new Error(body.error ?? `runner answered ${res.status}`);
-  return { orderedSeq: body.orderedSeq, paymentTx: body.paymentTx ?? "", topicId: body.topicId ?? "" };
+  const body = (await res.json().catch(() => ({}))) as Partial<AttemptPaymentReceipt> & { error?: string };
+  if (res.status !== 202 || !body.state || !body.paymentTx) {
+    const reference = body.paymentTx ? `. Transaction ${body.paymentTx}` : "";
+    throw new Error(`${body.error ?? `runner answered ${res.status}`}${reference}`);
+  }
+  return { state: body.state, paymentTx: body.paymentTx, orderedSeq: body.orderedSeq, topicId: body.topicId };
 }

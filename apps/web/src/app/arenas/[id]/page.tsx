@@ -4,7 +4,7 @@ import { Composer } from "@/components/Composer";
 import { Feed } from "@/components/Feed";
 import { Keeper } from "@/components/Keeper";
 import { EnsPanel } from "@/components/EnsPanel";
-import { GuardPanel } from "@/components/GuardPanel";
+import { LiveGuardPanel } from "@/components/live/LiveGuardPanel";
 import { ensNameByArena } from "@/lib/ens";
 import { LiveRefresh } from "@/components/live/LiveRefresh";
 import { HbarCount } from "@/components/motion/counts";
@@ -144,6 +144,7 @@ export default async function ArenaPage({ params }: { params: Promise<{ id: stri
                 rate={r}
                 network={info.ok ? info.data.network : ""}
                 walletProjectId={walletProjectId}
+                pollIntervalMs={info.ok ? info.data.pollIntervalMs : undefined}
                 open={live && a.config !== null}
               />
             </div>
@@ -225,7 +226,14 @@ export default async function ArenaPage({ params }: { params: Promise<{ id: stri
 
         {guarded ? (
           <div className="min-w-0 lg:col-start-1">
-            <GuardPanel g={guarded} explorer={info.ok ? (info.data.treasury?.explorerUrl ?? null) : null} ensAppUrl={ens?.appUrl ?? null} />
+            <LiveGuardPanel
+              key={guarded.address}
+              initial={guarded}
+              runner={runnerUrl()}
+              intervalMs={info.ok ? info.data.pollIntervalMs : undefined}
+              explorer={info.ok ? (info.data.treasury?.explorerUrl ?? null) : null}
+              ensAppUrl={ens?.appUrl ?? null}
+            />
           </div>
         ) : null}
 
