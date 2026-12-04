@@ -5,7 +5,7 @@
   "agents": {
     "0x7443795052bbf6a25192ed35832c311f54f2ce57b5164baaf94f4684e0883b4b": {
       "label": "guarded",
-      "ensName": null,
+      "ensName": "guarded.vaultbreak-async.eth",
       "arenaId": 0,
       "agentId": "257",
       "registerTx": "0xc27e5d34c816efe52612cdcb6611c9bb2175f4f1f84e73d048c385eb2aa525bb",

@@ -151,9 +151,15 @@ async function update() {
     }
     const want = registrationDataUri(fileFor(a, id.agentId));
     const cur = await pub.readContract({ address: registry, abi: erc8004IdentityAbi, functionName: "tokenURI", args: [BigInt(id.agentId)] });
-    if (cur === want) continue;
-    id.uriTx = await send(() => wallet.writeContract({ address: registry, abi: erc8004IdentityAbi, functionName: "setAgentURI", args: [BigInt(id.agentId), want] }), `agent #${id.agentId} (${a.label}) updated`);
-    saveState(state);
+    const needsUri = cur !== want;
+    const identityChanged = id.label !== a.label || id.ensName !== a.ensName || id.arenaId !== a.arena.arenaId;
+    if (needsUri) {
+      id.uriTx = await send(() => wallet.writeContract({ address: registry, abi: erc8004IdentityAbi, functionName: "setAgentURI", args: [BigInt(id.agentId), want] }), `agent #${id.agentId} (${a.label}) updated`);
+    }
+    if (needsUri || identityChanged) {
+      Object.assign(id, { label: a.label, ensName: a.ensName, arenaId: a.arena.arenaId });
+      saveState(state);
+    }
   }
   console.log("registration files match the agents.");
 }

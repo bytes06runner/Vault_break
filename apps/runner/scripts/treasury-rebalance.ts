@@ -52,6 +52,9 @@ const [agent, router, allowed, lease, remaining, charge, balance] = await Promis
 if (getAddress(agent) !== getAddress(wallet.account.address)) throw new Error("TREASURY_AGENT_KEY does not match the guard's signer");
 if (!allowed) throw new Error("the guard does not allow that output token");
 if (amount > balance) throw new Error("the treasury has insufficient native ETH");
+if (values["record-refusal"] && lease[0] === 5 && charge <= remaining) {
+  throw new Error("the active allowance would permit this transaction");
+}
 
 const uniswap = new UniswapClient({
   baseUrl: env.UNISWAP_API_URL, apiKey: env.UNISWAP_API_KEY, agentTraffic: false,
