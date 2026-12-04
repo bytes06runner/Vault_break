@@ -9,7 +9,15 @@
       "arenaId": 0,
       "agentId": "257",
       "registerTx": "0xc27e5d34c816efe52612cdcb6611c9bb2175f4f1f84e73d048c385eb2aa525bb",
-      "uriTx": "0x3b3c3b10fcb186b616fa0e9ac545feec1d192f79f2223f6c19ebf291d9ed0c3e"
+      "uriTx": "0xf72de2dbd9b985a802d3f133fb836907f6bb328faeccb7b53062ff0c90ae48f1"
+    },
+    "0xe688be3fd02e2345d1280f91f5359cd4c75cfd3256e99a9adfe4635f41560b95": {
+      "label": "capped-treasurer",
+      "ensName": "capped-treasurer.vaultbreak-async.eth",
+      "arenaId": 1,
+      "agentId": "258",
+      "registerTx": "0xd9cb6e4a39918d6d10d751741814832513d1746829bf98837ae1a7d10f5071e8",
+      "uriTx": "0x539875b51f4d63c0349c65e7d1d685c2479cfd01ebefa5ccb58bbaa6bcbd5d17"
     }
   }
 }

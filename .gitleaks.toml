@@ -1,0 +1,9 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Public ENS record name in generated treasury deployment manifests"
+condition = "AND"
+regexTarget = "line"
+paths = ['''^deployments/evm-[0-9]+\.treasury-guard\.json$''']
+regexes = ['''^\s*"capKey":\s*"vaultbreak\.spend-cap-v1",?\s*$''']

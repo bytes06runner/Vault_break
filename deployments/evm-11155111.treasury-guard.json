@@ -1,0 +1,18 @@
+{
+  "address": "0x3878999551A9F07Cdc654f93e09c2491C6937dBf",
+  "agent": "0x1cFAE98fe2205C96518aDfFe69faA5Ab96F3F395",
+  "allowedOut": [
+    "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238"
+  ],
+  "blockNumber": 12270781,
+  "capKey": "vaultbreak.spend-cap-v1",
+  "capName": "capped-treasurer.vaultbreak-async.eth",
+  "capResolver": "0xC1693Aa3EBc009614Eb4F12779B72e66f796e368",
+  "chainId": 11155111,
+  "ethUsd": "0x694AA1769357215DE4FAC081bf1f309aDC325306",
+  "maxCapAgeSec": 180,
+  "minOutBps": 9000,
+  "owner": "0xCF6B9cc5D79C3c43A0D52328c628E146fa7286bf",
+  "router": "0x7E4f6c5e954Da5c61B3423D81E2277431Ac043f3",
+  "windowSec": 2592000
+}
