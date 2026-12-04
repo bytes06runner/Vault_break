@@ -10,7 +10,7 @@ RUN pnpm --filter @vaultbreak/web... --filter @vaultbreak/runner... install --fr
 FROM workspace AS runner
 ENV NODE_ENV=production
 WORKDIR /workspace/apps/runner
-CMD ["node", "--import", "tsx", "src/index.ts"]
+CMD ["sh", "-c", "test -n \"$RUNNER_DATABASE_URL\" || { echo 'The cloud runner requires its PostgreSQL journal.' >&2; exit 1; }; exec node --import tsx src/index.ts"]
 
 FROM workspace AS web
 ARG NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID

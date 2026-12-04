@@ -67,6 +67,7 @@ const journal = process.env.RUNNER_DATABASE_URL ? await openPostgresState({
     process.exit(1);
   },
 }).catch(() => { throw new Error("could not initialize the private PostgreSQL journal"); }) : undefined;
+if (journal) log("private PostgreSQL journal ready");
 const hiero = new HieroLedger({
   network: env.HEDERA_NETWORK, operatorId: env.HEDERA_OPERATOR_ID, operatorKey: env.HEDERA_OPERATOR_KEY,
   refundDir: join(env.RUNNER_DATA_DIR, "refunds"), state: journal,
