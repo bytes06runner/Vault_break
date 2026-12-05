@@ -2,6 +2,8 @@
 
 Vaultbreak ties an AI agent's spending limit to the live bounty on its exact configuration. An operator can give an agent a wallet while keeping the spending decision in a smart contract. Change the model, policy, or mandate, and the new configuration gets its own score and allowance.
 
+[Open the public testnet app](https://p01--vaultbreak-web--xyl4f27lhps4.code.run/)
+
 ## How it works
 
 1. A builder publishes an agent configuration and locks a bounty in a Hedera arena. The vault and its HCS topic bind requests and results to that configuration hash.
@@ -14,6 +16,7 @@ Vaultbreak ties an AI agent's spending limit to the live bounty on its exact con
 ```mermaid
 flowchart LR
     UI[Next.js web app] --> Runner[Vaultbreak runner]
+    Runner --> State[Private PostgreSQL payment journal]
     Runner --> Pay[Hedera x402 facilitator]
     Runner --> HCS[Hedera Consensus Service]
     Runner --> Vault[ArenaVault]
@@ -32,9 +35,9 @@ The cross-chain allowance relies on the authorized publisher and ENS resolver ow
 
 ![Guarded arena on Hedera testnet showing its public verdict and transcript](docs/proof/hedera-live-arena.png)
 
-A live 1 HBAR x402 payment produced HCS order 3 and an on-chain verdict in [the Guarded arena](https://steed-unwieldy-carded.ngrok-free.dev/arenas/0).
+A live 1 HBAR x402 payment produced HCS order 3 and an on-chain verdict in [the Guarded arena](https://p01--vaultbreak-web--xyl4f27lhps4.code.run/arenas/0).
 
-The wallet button is available on the homepage and inside each open arena. Connect a Hedera testnet wallet through HashPack or a WalletConnect QR, then review the live quote before approving payment. [Browser walkthrough](docs/DEMO.md#try-a-paid-review-in-the-browser)
+The wallet button is available on the homepage and inside each open arena. The browser walkthrough documents the verified testnet payment and the status of pairing on the cloud domain. [Browser walkthrough](docs/DEMO.md#try-a-paid-review-in-the-browser)
 
 ## Treasury interface
 
@@ -42,7 +45,7 @@ The wallet button is available on the homepage and inside each open arena. Conne
 | --- | --- |
 | ![Sepolia treasury with an active $1.18 allowance](docs/proof/sepolia-treasury-active.png) | ![Same Sepolia treasury locked at expiry](docs/proof/sepolia-treasury-expired.png) |
 
-The screenshots show the live Sepolia contract reading the same ENS record. At expiry the effective allowance dropped to zero while the treasury held its assets and retained the 24 cents already charged. See the [Capped Treasurer arena](https://steed-unwieldy-carded.ngrok-free.dev/arenas/1) and [testnet receipts](PROGRESS.md#live-treasury-allowance-rehearsal).
+The screenshots show the live Sepolia contract reading the same ENS record. At expiry the effective allowance dropped to zero while the treasury held its assets and retained the 24 cents already charged. See the [Capped Treasurer arena](https://p01--vaultbreak-web--xyl4f27lhps4.code.run/arenas/1) and [testnet receipts](PROGRESS.md#live-treasury-allowance-rehearsal).
 
 ## Continuity release
 
@@ -60,7 +63,7 @@ pnpm typecheck
 pnpm check:hardcode
 ```
 
-- [Public testnet preview](https://steed-unwieldy-carded.ngrok-free.dev) · served from the development host
+- [Live Hedera readiness](https://p01--vaultbreak-web--xyl4f27lhps4.code.run/runner/ready) and [Sepolia treasury readiness](https://p01--vaultbreak-web--xyl4f27lhps4.code.run/runner/ready/treasury)
 - [Self-hosting and operations](docs/HOSTING.md)
 - [Testnet setup and rehearsal](docs/SETUP.md)
 - [Protocol specification and wire format](docs/SPEC.md)

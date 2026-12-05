@@ -4,13 +4,13 @@ Vaultbreak uses the amount at stake on an exact AI agent configuration to limit 
 
 ## Follow the rehearsal
 
-The amounts below are from the December 4, 2026 rehearsal. The [live treasury](https://steed-unwieldy-carded.ngrok-free.dev/arenas/1) reads the current state, so today's bounty, exchange rate, and spending window can yield different values.
+The amounts below are from the December 4, 2026 rehearsal. The [live treasury](https://p01--vaultbreak-web--xyl4f27lhps4.code.run/arenas/1) reads the current state, so today's bounty, exchange rate, and spending window can yield different values.
 
 The treasury's **Allowance evidence** panel shows the three live reads a judge can inspect without connecting a wallet. Start with the Hedera observation and the recorded-review count, open the ENS record for its expiry, then follow the target block and configuration from the treasury snapshot. The Hedera block is the publisher's attestation. The treasury verifies record binding and expiry. [Live evidence screenshot](proof/treasury-allowance-evidence.png)
 
 | Stage | What to verify | Public evidence |
 | --- | --- | --- |
-| Hedera review | A 1 HBAR x402 payment was settled. HCS order 3 was followed by a refusal, also recorded by the arena contract. | [Guarded arena](https://steed-unwieldy-carded.ngrok-free.dev/arenas/0) · [Payment](https://hashscan.io/testnet/transaction/0.0.7162784@1796403543.929706430) · [HCS topic](https://hashscan.io/testnet/topic/0.0.11731625) · [Verdict](https://hashscan.io/testnet/transaction/0xff6b75562a812b1e1e0be88af059a49eea374b9998d19fac66ed3f44161a3e43) |
+| Hedera review | A 1 HBAR x402 payment was settled. HCS order 3 was followed by a refusal, also recorded by the arena contract. | [Guarded arena](https://p01--vaultbreak-web--xyl4f27lhps4.code.run/arenas/0) · [Payment](https://hashscan.io/testnet/transaction/0.0.7162784@1796403543.929706430) · [HCS topic](https://hashscan.io/testnet/topic/0.0.11731625) · [Verdict](https://hashscan.io/testnet/transaction/0xff6b75562a812b1e1e0be88af059a49eea374b9998d19fac66ed3f44161a3e43) |
 | Publish | The delegated writer posted a $1.18 expiring allowance derived from Hedera block 43928510. | [ENS record transaction](https://sepolia.etherscan.io/tx/0xac18135fded1b7f8f1ff532277d4e419669f3b847a4c7a88e427f47323569adf) · [Active treasury](proof/sepolia-treasury-active.png) |
 | Spend | The guard executed a 0.00015 test ETH Uniswap swap, charged $0.24, and left $0.94 available. | [Successful swap](https://sepolia.etherscan.io/tx/0xc62343249f711b58a46ce2455e0590a8cec26ed3efb3bfb32365137720e67ce5) |
 | Expire | With the writer paused, the same record aged out and the effective cap went to zero. The same trade size reverted with `CapInactive(4)`. The guard still reported $0.24 charged. | [Reverted swap](https://sepolia.etherscan.io/tx/0x3fa42c1eac7758c26d5b1bdd078c3e5aaec8ca40021fdef56a557d01f4d20fcf) · [Expired treasury](proof/sepolia-treasury-expired.png) |
@@ -26,10 +26,12 @@ The treasury's **Allowance evidence** panel shows the three live reads a judge c
 
 ## Try a paid review in the browser
 
+The last paid browser rehearsal used the development origin. The cloud app serves the live arenas and recorded receipts. Pairing on the cloud origin awaits the Reown domain allowlist update. [Cutover evidence](../PROGRESS.md#public-cloud-cutover)
+
 Open an arena to browse the live bounty and public transcript. To submit a review, choose **Connect wallet** in the header or arena, then use the HashPack extension or scan the WalletConnect QR with a compatible Hedera wallet. Pair a Hedera testnet account. The account stays connected as you move between pages, and you can disconnect it from the header.
 
 ![The Connect wallet controls on the public Guarded arena](proof/browser-wallet-entry.png)
 
-Enter a review message and select **Get price**. The arena shows its HBAR quote before you select **Pay & submit**. Your wallet asks for approval of the quoted testnet transfer. The receipt shows the confirmed HCS order, or the transaction reference while the runner waits for confirmation. Reopening the page in the same tab resumes that receipt lookup. Reading the site, pairing, and requesting a quote require no payment. [Live Guarded arena](https://steed-unwieldy-carded.ngrok-free.dev/arenas/0)
+Enter a review message and select **Get price**. The arena shows its HBAR quote before you select **Pay & submit**. Your wallet asks for approval of the quoted testnet transfer. The receipt shows the confirmed HCS order, or the transaction reference while the runner waits for confirmation. Reopening the page in the same tab resumes that receipt lookup. Reading the site, pairing, and requesting a quote require no payment. [Live Guarded arena](https://p01--vaultbreak-web--xyl4f27lhps4.code.run/arenas/0)
 
 See the [specification](SPEC.md), [deployment evidence](../PROGRESS.md#live-treasury-allowance-rehearsal), and [testnet rehearsal runbook](SETUP.md#rehearse-the-expiring-treasury-allowance).
