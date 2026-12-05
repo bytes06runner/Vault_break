@@ -15,8 +15,8 @@ export function CapGauge({ limit, remaining, unit = "hbar" }: { limit: string; r
   const len = Math.PI * R;
   const locked = l === 0n;
   return (
-    <div className="relative w-full max-w-[260px]">
-      <svg viewBox="0 0 220 125" className="w-full" aria-hidden>
+    <div className="w-full min-w-0 max-w-[260px] text-center">
+      <svg viewBox="0 8 220 112" className="block w-full" aria-hidden>
         <path d={`M20 110 A${R} ${R} 0 0 1 200 110`} fill="none" stroke="var(--panel3)" strokeWidth="16" strokeLinecap="round" />
         <motion.path
           d={`M20 110 A${R} ${R} 0 0 1 200 110`}
@@ -34,12 +34,13 @@ export function CapGauge({ limit, remaining, unit = "hbar" }: { limit: string; r
           return <line key={i} x1={110 + Math.cos(a) * 70} y1={110 - Math.sin(a) * 70} x2={110 + Math.cos(a) * 64} y2={110 - Math.sin(a) * 64} stroke="var(--dim)" strokeWidth="1.2" />;
         })}
       </svg>
-      <div className="absolute inset-x-0 bottom-0 text-center">
+      <div className="mt-2 space-y-1 wrap-anywhere">
         {locked ? (
-          <p className="font-display text-4xl text-break">Locked</p>
+          <p className="font-display text-4xl leading-none text-break">Locked</p>
         ) : (
-          <p className="num text-3xl text-gold">
-            {fmt(remaining)} <span className="text-sm text-mute">{unit === "usd" ? "left" : "ℏ left"}</span>
+          <p className="num flex flex-wrap items-baseline justify-center gap-x-2 gap-y-1">
+            <span className="min-w-0 text-3xl leading-none text-gold">{fmt(remaining)}</span>{" "}
+            <span className="whitespace-nowrap text-sm text-mute">{unit === "usd" ? "left" : "ℏ left"}</span>
           </p>
         )}
         <p className="text-[11px] uppercase tracking-[0.14em] text-faint">of {fmt(limit)}{unit === "usd" ? "" : " ℏ"} this window</p>
