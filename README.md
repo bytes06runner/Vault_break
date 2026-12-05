@@ -37,7 +37,7 @@ The cross-chain allowance relies on the authorized publisher and ENS resolver ow
 
 A live 1 HBAR x402 payment produced HCS order 3 and an on-chain verdict in [the Guarded arena](https://p01--vaultbreak-web--xyl4f27lhps4.code.run/arenas/0).
 
-The wallet button is available on the homepage and inside each open arena. The browser walkthrough documents the verified testnet payment and the status of pairing on the cloud domain. [Browser walkthrough](docs/DEMO.md#try-a-paid-review-in-the-browser)
+Connect a Hedera testnet wallet from the homepage or an open arena. The cloud app has been verified with a WalletConnect QR session. [Browser walkthrough](docs/DEMO.md#try-a-paid-review-in-the-browser)
 
 ## Treasury interface
 

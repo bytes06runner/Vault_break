@@ -26,7 +26,7 @@ The treasury's **Allowance evidence** panel shows the three live reads a judge c
 
 ## Try a paid review in the browser
 
-The last paid browser rehearsal used the development origin. The cloud app serves the live arenas and recorded receipts. Pairing on the cloud origin awaits the Reown domain allowlist update. [Cutover evidence](../PROGRESS.md#public-cloud-cutover)
+QR pairing, session continuity between pages, and disconnect passed on the cloud origin with the project’s Hedera testnet wallet. The paid browser rehearsal used the development origin. Its Hedera and HCS receipts are visible in the cloud app. [Cutover evidence](../PROGRESS.md#public-cloud-cutover)
 
 Open an arena to browse the live bounty and public transcript. To submit a review, choose **Connect wallet** in the header or arena, then use the HashPack extension or scan the WalletConnect QR with a compatible Hedera wallet. Pair a Hedera testnet account. The account stays connected as you move between pages, and you can disconnect it from the header.
 
